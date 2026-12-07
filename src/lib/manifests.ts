@@ -1,0 +1,364 @@
+import type { Ecosystem, PackageRecord } from './types';
+import { inferEcosystem, parseScope, primaryChannelForEcosystem, slugId } from './utils';
+
+export interface ParsedManifestPackage {
+  name: string;
+  dev: boolean;
+}
+
+export interface ManifestParseResult {
+  ecosystem: Ecosystem;
+  detectedFormat: string;
+  projectScope: string;
+  packages: ParsedManifestPackage[];
+}
+
+function cleanScope(raw: string, fallback: string): string {
+  const s = raw.trim().replace(/^@/, '').replace(/[^a-zA-Z0-9._-]+/g, '-');
+  return s ? `@${s}` : fallback;
+}
+
+function parseIniSections(text: string): Record<string, string[]> {
+  const sections: Record<string, string[]> = {};
+  let current = 'root';
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, '').trim();
+    if (!line) continue;
+    const secMatch = line.match(/^\[([^\]]+)\]$/);
+    if (secMatch) {
+      current = secMatch[1].trim().toLowerCase();
+      if (!sections[current]) sections[current] = [];
+      continue;
+    }
+    if (!sections[current]) sections[current] = [];
+    sections[current].push(line);
+  }
+  return sections;
+}
+
+function extractTomlStringArray(lines: string[], keyName: string): string[] {
+  const joined = lines.join('\n');
+  const re = new RegExp(`${keyName}\\s*=\\s*\\[([\\s\\S]*?)\\]`, 'm');
+  const match = joined.match(re);
+  if (!match?.[1]) return [];
+  const items: string[] = [];
+  const strRe = /["']([^"']+)["']/g;
+  let m: RegExpExecArray | null;
+  while ((m = strRe.exec(match[1])) !== null) {
+    items.push(m[1]);
+  }
+  return items;
+}
+
+function parsePep508Name(spec: string): string | null {
+  const cleaned = spec.split(';')[0]?.trim() ?? '';
+  if (!cleaned || cleaned.startsWith('-') || cleaned.startsWith('#')) return null;
+  const match = cleaned.match(/^([A-Za-z0-9][A-Za-z0-9._-]*)/);
+  return match?.[1] ?? null;
+}
+
+export function parseManifestContent(
+  filename: string,
+  rawContent: string,
+  includeDev = false
+): ManifestParseResult | null {
+  const nameLower = filename.trim().toLowerCase();
+  const content = rawContent.trim();
+  if (!content) return null;
+
+  // 1. package.json / composer.json (JSON)
+  if (nameLower.endsWith('.json') || content.startsWith('{')) {
+    try {
+      const json = JSON.parse(content) as Record<string, unknown>;
+      const looksComposer =
+        nameLower.includes('composer') ||
+        Boolean(json.require && typeof json.require === 'object') ||
+        Boolean(json['require-dev'] && typeof json['require-dev'] === 'object');
+
+      if (looksComposer) {
+        const req = (json.require as Record<string, unknown>) ?? {};
+        const reqDev = (json['require-dev'] as Record<string, unknown>) ?? {};
+        const pkgs: ParsedManifestPackage[] = [];
+        const seen = new Set<string>();
+
+        for (const dep of Object.keys(req)) {
+          if (dep === 'php' || dep.startsWith('ext-') || dep.startsWith('lib-') || !dep.includes('/')) continue;
+          if (!seen.has(dep.toLowerCase())) {
+            seen.add(dep.toLowerCase());
+            pkgs.push({ name: dep, dev: false });
+          }
+        }
+        if (includeDev) {
+          for (const dep of Object.keys(reqDev)) {
+            if (dep === 'php' || dep.startsWith('ext-') || dep.startsWith('lib-') || !dep.includes('/')) continue;
+            if (!seen.has(dep.toLowerCase())) {
+              seen.add(dep.toLowerCase());
+              pkgs.push({ name: dep, dev: true });
+            }
+          }
+        }
+
+        const rawName = typeof json.name === 'string' ? json.name : 'composer-app';
+        const scope = rawName.includes('/') ? rawName.split('/')[0] : rawName;
+        return {
+          ecosystem: 'php',
+          detectedFormat: 'composer.json',
+          projectScope: scope || 'composer',
+          packages: pkgs,
+        };
+      }
+
+      // Default: package.json
+      const deps = (json.dependencies as Record<string, unknown>) ?? {};
+      const devDeps = (json.devDependencies as Record<string, unknown>) ?? {};
+      const peerDeps = (json.peerDependencies as Record<string, unknown>) ?? {};
+      const pkgs: ParsedManifestPackage[] = [];
+      const seen = new Set<string>();
+
+      const pushJs = (k: string, dev: boolean) => {
+        const clean = k.trim();
+        if (!clean || seen.has(clean.toLowerCase())) return;
+        seen.add(clean.toLowerCase());
+        pkgs.push({ name: clean, dev });
+      };
+
+      for (const k of Object.keys(deps)) pushJs(k, false);
+      for (const k of Object.keys(peerDeps)) pushJs(k, false);
+      if (includeDev) {
+        for (const k of Object.keys(devDeps)) pushJs(k, true);
+      }
+
+      const rawName = typeof json.name === 'string' ? json.name : 'app';
+      const scope = rawName.startsWith('@') && rawName.includes('/')
+        ? rawName.split('/')[0]
+        : cleanScope(rawName, '@app');
+
+      return {
+        ecosystem: 'javascript',
+        detectedFormat: 'package.json',
+        projectScope: scope,
+        packages: pkgs,
+      };
+    } catch {
+      // fall through
+    }
+  }
+
+  // 2. *.csproj (XML)
+  if (nameLower.endsWith('.csproj') || /<PackageReference\s+/i.test(content)) {
+    const pkgs: ParsedManifestPackage[] = [];
+    const seen = new Set<string>();
+    const refRe = /<PackageReference\b[^>]*Include\s*=\s*["']([^"']+)["']/gi;
+    let m: RegExpExecArray | null;
+    while ((m = refRe.exec(content)) !== null) {
+      const id = m[1].trim();
+      if (id && !seen.has(id.toLowerCase())) {
+        seen.add(id.toLowerCase());
+        pkgs.push({ name: id, dev: false });
+      }
+    }
+    return {
+      ecosystem: 'dotnet',
+      detectedFormat: '.csproj',
+      projectScope: 'nuget',
+      packages: pkgs,
+    };
+  }
+
+  // 3. Cargo.toml
+  if (nameLower.includes('cargo.toml') || /^\[dependencies\]/m.test(content)) {
+    const sections = parseIniSections(content);
+    const pkgs: ParsedManifestPackage[] = [];
+    const seen = new Set<string>();
+
+    const extractTomlDeps = (lines: string[] | undefined, dev: boolean) => {
+      if (!lines) return;
+      for (const line of lines) {
+        const m = line.match(/^([A-Za-z0-9_-]+)\s*=/);
+        if (!m?.[1]) continue;
+        const name = m[1].trim();
+        if (!seen.has(name.toLowerCase())) {
+          seen.add(name.toLowerCase());
+          pkgs.push({ name, dev });
+        }
+      }
+    };
+
+    extractTomlDeps(sections['dependencies'], false);
+    if (includeDev) {
+      extractTomlDeps(sections['dev-dependencies'], true);
+      extractTomlDeps(sections['build-dependencies'], true);
+    }
+
+    let pkgName = 'cargo';
+    for (const line of sections['package'] ?? []) {
+      const m = line.match(/^name\s*=\s*["']([^"']+)["']/);
+      if (m?.[1]) {
+        pkgName = m[1];
+        break;
+      }
+    }
+
+    return {
+      ecosystem: 'rust',
+      detectedFormat: 'Cargo.toml',
+      projectScope: pkgName,
+      packages: pkgs,
+    };
+  }
+
+  // 4. pyproject.toml
+  if (nameLower.includes('pyproject.toml') || /^\[(project|tool\.poetry)/m.test(content)) {
+    const sections = parseIniSections(content);
+    const pkgs: ParsedManifestPackage[] = [];
+    const seen = new Set<string>();
+
+    const addPy = (raw: string, dev: boolean) => {
+      const parsed = parsePep508Name(raw);
+      if (!parsed || parsed.toLowerCase() === 'python' || seen.has(parsed.toLowerCase())) return;
+      seen.add(parsed.toLowerCase());
+      pkgs.push({ name: parsed, dev });
+    };
+
+    for (const dep of extractTomlStringArray(sections['project'] ?? [], 'dependencies')) {
+      addPy(dep, false);
+    }
+    if (includeDev) {
+      for (const [secName, secLines] of Object.entries(sections)) {
+        if (secName.startsWith('project.optional-dependencies')) {
+          for (const line of secLines) {
+            const m = line.match(/([A-Za-z0-9._-]+)\s*=\s*\[/);
+            if (m?.[1]) {
+              for (const dep of extractTomlStringArray(secLines, m[1])) {
+                addPy(dep, true);
+              }
+            }
+          }
+        }
+      }
+    }
+    for (const line of sections['tool.poetry.dependencies'] ?? []) {
+      const m = line.match(/^([A-Za-z0-9._-]+)\s*=/);
+      if (m?.[1]) addPy(m[1], false);
+    }
+    if (includeDev) {
+      for (const line of sections['tool.poetry.group.dev.dependencies'] ?? sections['tool.poetry.dev-dependencies'] ?? []) {
+        const m = line.match(/^([A-Za-z0-9._-]+)\s*=/);
+        if (m?.[1]) addPy(m[1], true);
+      }
+    }
+
+    return {
+      ecosystem: 'python',
+      detectedFormat: 'pyproject.toml',
+      projectScope: 'python',
+      packages: pkgs,
+    };
+  }
+
+  // 5. Gemfile
+  if (nameLower.includes('gemfile') || /^\s*gem\s+['"]/m.test(content)) {
+    const pkgs: ParsedManifestPackage[] = [];
+    const seen = new Set<string>();
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.replace(/#.*$/, '').trim();
+      const m = line.match(/^gem\s+["']([^"']+)["']/);
+      if (m?.[1]) {
+        const name = m[1].trim();
+        if (!seen.has(name.toLowerCase())) {
+          seen.add(name.toLowerCase());
+          pkgs.push({ name, dev: false });
+        }
+      }
+    }
+    return {
+      ecosystem: 'ruby',
+      detectedFormat: 'Gemfile',
+      projectScope: 'ruby',
+      packages: pkgs,
+    };
+  }
+
+  // 6. requirements.txt fallback
+  if (nameLower.includes('requirements') || nameLower.endsWith('.txt') || /^[A-Za-z0-9._-]+\s*(?:==|>=|<=|~=|!=|>|<|$)/m.test(content)) {
+    const pkgs: ParsedManifestPackage[] = [];
+    const seen = new Set<string>();
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.replace(/#.*$/, '').trim();
+      const parsed = parsePep508Name(line);
+      if (parsed && !seen.has(parsed.toLowerCase())) {
+        seen.add(parsed.toLowerCase());
+        pkgs.push({ name: parsed, dev: false });
+      }
+    }
+    if (pkgs.length > 0) {
+      return {
+        ecosystem: 'python',
+        detectedFormat: 'requirements.txt',
+        projectScope: 'python',
+        packages: pkgs,
+      };
+    }
+  }
+
+  return null;
+}
+
+export function buildPackageRecordFromManifest(
+  name: string,
+  ecosystem: Ecosystem,
+  scopeOverride?: string
+): PackageRecord {
+  const today = new Date().toISOString().slice(0, 10);
+  const primary = primaryChannelForEcosystem(ecosystem);
+  const scope = scopeOverride?.trim() || parseScope(name, ecosystem);
+
+  const record: PackageRecord = {
+    id: `${slugId(name)}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    name,
+    ecosystem,
+    scope,
+    description: '',
+    channels:
+      ecosystem === 'javascript'
+        ? {
+            npm: name,
+            jsdelivr: name,
+            umd: name,
+          }
+        : { [primary]: name },
+    latestVersion: '0.1.0',
+    dailySeries: [
+      {
+        date: today,
+        npm: 0,
+        jsr: 0,
+        jsdelivr: 0,
+        umd: 0,
+        rubygems: 0,
+        pypi: 0,
+        cargo: 0,
+        composer: 0,
+        nuget: 0,
+        choco: 0,
+        psgallery: 0,
+      },
+    ],
+    releases: [
+      {
+        id: `rel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        version: '0.1.0',
+        date: today,
+        channel: primary,
+        tag: 'latest',
+        notes: 'Imported from project manifest',
+      },
+    ],
+    lastSyncedAt: null,
+    syncSource: 'manual',
+  };
+
+  // Ensure inferEcosystem matches cleanly
+  record.ecosystem = inferEcosystem(record);
+  return record;
+}

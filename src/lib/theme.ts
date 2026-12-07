@@ -1,0 +1,95 @@
+import type { AccentColor } from './types';
+
+export interface AccentPreset {
+  id: AccentColor;
+  label: string;
+  c500: string;
+  c600: string;
+  c700: string;
+  softLight: string;
+  softDark: string;
+  textLight: string;
+  textDark: string;
+}
+
+export const ACCENT_PRESETS: AccentPreset[] = [
+  {
+    id: 'blue',
+    label: 'Cobalt',
+    c500: '#3b82f6',
+    c600: '#2563eb',
+    c700: '#1d4ed8',
+    softLight: '#eff6ff',
+    softDark: 'rgba(23, 37, 84, 0.55)',
+    textLight: '#1d4ed8',
+    textDark: '#60a5fa',
+  },
+  {
+    id: 'indigo',
+    label: 'Indigo',
+    c500: '#6366f1',
+    c600: '#4f46e5',
+    c700: '#4338ca',
+    softLight: '#eef2ff',
+    softDark: 'rgba(30, 27, 75, 0.55)',
+    textLight: '#4338ca',
+    textDark: '#818cf8',
+  },
+  {
+    id: 'teal',
+    label: 'Teal',
+    c500: '#14b8a6',
+    c600: '#0d9488',
+    c700: '#0f766e',
+    softLight: '#f0fdfa',
+    softDark: 'rgba(19, 78, 74, 0.5)',
+    textLight: '#0f766e',
+    textDark: '#2dd4bf',
+  },
+  {
+    id: 'emerald',
+    label: 'Emerald',
+    c500: '#10b981',
+    c600: '#059669',
+    c700: '#047857',
+    softLight: '#ecfdf5',
+    softDark: 'rgba(6, 78, 59, 0.5)',
+    textLight: '#047857',
+    textDark: '#34d399',
+  },
+  {
+    id: 'amber',
+    label: 'Amber',
+    c500: '#f59e0b',
+    c600: '#d97706',
+    c700: '#b45309',
+    softLight: '#fffbeb',
+    softDark: 'rgba(69, 26, 3, 0.5)',
+    textLight: '#b45309',
+    textDark: '#fbbf24',
+  },
+  {
+    id: 'rose',
+    label: 'Rose',
+    c500: '#f43f5e',
+    c600: '#e11d48',
+    c700: '#be123c',
+    softLight: '#fff1f2',
+    softDark: 'rgba(76, 5, 25, 0.5)',
+    textLight: '#be123c',
+    textDark: '#fb7185',
+  },
+];
+
+export function applyThemeAndAccent(theme: 'light' | 'dark', accent: AccentColor = 'blue') {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.classList.toggle('dark', theme === 'dark');
+
+  const preset = ACCENT_PRESETS.find((p) => p.id === accent) ?? ACCENT_PRESETS[0];
+  root.style.setProperty('--accent-500', preset.c500);
+  root.style.setProperty('--accent-600', preset.c600);
+  root.style.setProperty('--accent-700', preset.c700);
+  root.style.setProperty('--accent-soft', theme === 'dark' ? preset.softDark : preset.softLight);
+  root.style.setProperty('--accent-text', theme === 'dark' ? preset.textDark : preset.textLight);
+}

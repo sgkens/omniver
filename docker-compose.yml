@@ -1,0 +1,24 @@
+services:
+  pkgpulse:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-auto}
+      SQLITE_PATH: ${SQLITE_PATH:-./data/pkgpulse.db}
+      TURSO_DATABASE_URL: ${TURSO_DATABASE_URL:-}
+      TURSO_AUTH_TOKEN: ${TURSO_AUTH_TOKEN:-}
+      DATABASE_URL: ${DATABASE_URL:-}
+      PG_SSL: ${PG_SSL:-}
+      PKGPULSE_WRITE_TOKEN: ${PKGPULSE_WRITE_TOKEN:-}
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/storage/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
