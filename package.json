@@ -4,14 +4,14 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
-    "start": "node server.ts",
-    "build": "vite build",
-    "preview": "vite preview",
+    "dev": "bun --watch server.ts",
+    "start": "bun server.ts",
+    "build": "bunx --bun vite build",
+    "preview": "bunx --bun vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit && node scripts/check-svelte.mjs",
-    "typecheck:server": "tsc --noEmit --ignoreConfig --target ES2022 --module ESNext --moduleResolution bundler --types vite/client,node --allowImportingTsExtensions --skipLibCheck server.ts server/db.ts server/syncQueue.ts server/alerts.ts server/scheduler.ts server/auth.ts",
-    "test": "node --test tests/*.test.ts"
+    "lint": "bunx tsc --noEmit && bun scripts/check-svelte.mjs",
+    "typecheck:server": "bunx tsc --noEmit --ignoreConfig --target ES2022 --module ESNext --moduleResolution bundler --types vite/client,node --allowImportingTsExtensions --skipLibCheck server.ts server/db.ts server/syncQueue.ts server/alerts.ts server/scheduler.ts server/auth.ts",
+    "test": "bun test"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

@@ -11,6 +11,8 @@ process.env.ALLOW_EXTERNAL_SQLITE_PATH = '1';
 process.env.SQLITE_PATH = path.join(tmpDir, 'api.db');
 process.env.PKGPULSE_INSECURE_COOKIE = '1';
 
+const db = await import('../server/db.ts');
+db.resetDatabaseForTests();
 const { createApp } = await import('../server.ts');
 
 let server: http.Server;

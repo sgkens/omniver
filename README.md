@@ -63,11 +63,11 @@ Opens at `http://localhost:3000`. Automatically initializes `./data/pkgpulse.db`
 ### 3. Production Build & Self-Hosted Start
 
 ```bash
-npm run build
-NODE_ENV=production npm start
+bun run build
+NODE_ENV=production bun start
 ```
 
-(`npm start` runs `node server.ts` natively on Node `>= 22`.)
+(`bun start` runs `bun server.ts` natively.)
 
 Or pull/run via Docker Compose (`sgkens/pkgpulse:latest`, persisting SQLite to `./data/pkgpulse.db` by default):
 
@@ -101,7 +101,7 @@ node scripts/update-snapshot.mjs --db
 
 ### 6. CI & DockerHub Release (`.github/workflows/ci.yml`)
 
-- Runs `npm run lint`, `npm run typecheck:server`, `npm test`, and `npm run build` on PRs and pushes.
+- Runs `bun run lint`, `bun run typecheck:server`, `bun test`, and `bun run build` on PRs and pushes.
 - Builds multi-arch (`linux/amd64`, `linux/arm64`) images and pushes to **`sgkens/pkgpulse`** on `main` and version tags (`v*.*.*`) when the `DOCKER_API_KEY` repository secret is configured.
 - Publishes a GitHub Release with the `dist` archive on version tags (`v*.*.*`).
 

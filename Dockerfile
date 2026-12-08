@@ -1,16 +1,16 @@
-# Stage 1: Build the static Svelte + Vite frontend
-FROM node:22-slim AS builder
+# Stage 1: Build the static Svelte + Vite frontend with Bun
+FROM oven/bun:1-slim AS builder
 
 WORKDIR /app
 
-COPY package.json ./
-RUN npm install --legacy-peer-deps --no-audit --no-fund
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
 
 COPY . .
-RUN npm run build
+RUN bun run build
 
-# Stage 2: Production Node.js server
-FROM node:22-slim AS runner
+# Stage 2: Production Bun server
+FROM oven/bun:1-slim AS runner
 
 WORKDIR /app
 
@@ -19,21 +19,21 @@ ENV NODE_ENV=production \
     STORAGE_DRIVER=auto \
     SQLITE_PATH=/app/data/pkgpulse.db
 
-COPY package.json ./
-RUN npm install --omit=dev --legacy-peer-deps --no-audit --no-fund && \
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --production && \
     mkdir -p /app/data && \
-    chown -R node:node /app
+    chown -R bun:bun /app
 
-COPY --from=builder --chown=node:node /app/dist ./dist
-COPY --chown=node:node server.ts ./
-COPY --chown=node:node server ./server
-COPY --chown=node:node src/lib ./src/lib
+COPY --from=builder --chown=bun:bun /app/dist ./dist
+COPY --chown=bun:bun server.ts ./
+COPY --chown=bun:bun server ./server
+COPY --chown=bun:bun src/lib ./src/lib
 
-USER node
+USER bun
 
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3000/api/storage/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD bun -e "fetch('http://127.0.0.1:3000/api/storage/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
-CMD ["node", "server.ts"]
+CMD ["bun", "server.ts"]
