@@ -21,6 +21,7 @@
     Plus,
     RefreshCw,
     Search,
+    Server,
     Settings,
     ShieldAlert,
     Sun,
@@ -42,6 +43,7 @@
   import PkgPulseLogo from './components/PkgPulseLogo.svelte';
   import PWAInstallButton from './components/PWAInstallButton.svelte';
   import ReleasesView from './components/ReleasesView.svelte';
+  import SettingsPopover from './components/SettingsPopover.svelte';
   import TrackPackageModal from './components/TrackPackageModal.svelte';
   import TrendChart from './components/TrendChart.svelte';
   import { inView, setupGlobalScrollVisibility } from './lib/actions';
@@ -70,6 +72,8 @@
     saveSettings,
     setServerWriteToken,
     startServerBackgroundSync,
+    testServerWebhookAlerts,
+    updateServerSyncSchedule,
     upsertPackageInStorage,
     upsertPackagesBatchInStorage,
     type ServerSyncStatusInfo,
@@ -112,6 +116,11 @@
     'dotnet',
     'chocolatey',
     'powershell',
+    'elixir',
+    'linux',
+    'packages',
+    'docker',
+    'vscode',
   ]);
 
   let packages = $state<PackageRecord[]>([]);
@@ -151,6 +160,34 @@
   let loadingMoreFromServer = $state(false);
   let serverSyncStatus = $state<ServerSyncStatusInfo | null>(null);
   let serverSyncPollTimer: ReturnType<typeof setInterval> | null = null;
+  let serverSearchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  $effect(() => {
+    if (!serverPaginated || loading) return;
+    const q = searchQuery.trim();
+    const eco = activeEcosystem;
+    const scope = activeScope;
+    const ch = activeChannel;
+
+    if (serverSearchTimer) clearTimeout(serverSearchTimer);
+    serverSearchTimer = setTimeout(() => {
+      void (async () => {
+        const page = await queryServerPackagesPage({
+          limit: 250,
+          offset: 0,
+          q: q || undefined,
+          ecosystem: eco !== 'all' ? eco : undefined,
+          scope: scope !== 'all' ? scope : undefined,
+          channel: ch !== 'all' ? ch : undefined,
+          summary: true,
+        });
+        if (page) {
+          packages = page.items;
+          serverTotalCount = page.total;
+        }
+      })();
+    }, 250);
+  });
   let settingsPopoverRef = $state<HTMLDivElement | null>(null);
   let dismissAlerts = $state(false);
   let sidebarOpen = $state(false);
@@ -822,6 +859,10 @@
       const page = await queryServerPackagesPage({
         limit: 250,
         offset: packages.length,
+        q: searchQuery.trim() || undefined,
+        ecosystem: activeEcosystem !== 'all' ? activeEcosystem : undefined,
+        scope: activeScope !== 'all' ? activeScope : undefined,
+        channel: activeChannel !== 'all' ? activeChannel : undefined,
         summary: true,
       });
       if (page && page.items.length > 0) {
@@ -961,6 +1002,16 @@
         return Package;
       case 'powershell':
         return Download;
+      case 'elixir':
+        return Gem;
+      case 'linux':
+        return Terminal;
+      case 'packages':
+        return Layers;
+      case 'docker':
+        return Package;
+      case 'vscode':
+        return Code2;
     }
   }
 
@@ -985,12 +1036,23 @@
     { id: 'nuget', label: 'NuGet (.NET)' },
     { id: 'choco', label: 'Chocolatey' },
     { id: 'psgallery', label: 'PSGallery' },
+    { id: 'hex', label: 'Elixir (Hex)' },
+    { id: 'flathub', label: 'Flathub' },
+    { id: 'aur', label: 'Arch AUR' },
+    { id: 'snap', label: 'Snapcraft' },
+    { id: 'apt', label: 'Debian / APT' },
+    { id: 'rpm', label: 'Fedora / RPM' },
+    { id: 'github', label: 'GitHub Packages' },
+    { id: 'gitlab', label: 'GitLab Packages' },
+    { id: 'dockerhub', label: 'Docker Hub' },
+    { id: 'vscode', label: 'VS Code Marketplace' },
+    { id: 'openvsx', label: 'Open VSX' },
   ];
 </script>
 
-<div class="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+<div class="flex h-dvh flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
   <!-- Top Bar (3-zone contract) -->
-  <header class="sticky top-0 z-30 flex h-14 items-center justify-between gap-8 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-xs lg:px-6 dark:border-slate-800 dark:bg-slate-900/95">
+  <header class="z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-xs sm:gap-4 sm:px-4 lg:gap-6 lg:px-6 dark:border-slate-800 dark:bg-slate-900/95">
     <!-- Zone 1: Brand Wordmark -->
     <div class="flex items-center gap-3 shrink-0">
       <button
@@ -1035,8 +1097,51 @@
       {/each}
     </nav>
 
-    <!-- Zone 3: Gear Settings + Primary CTA -->
-    <div class="relative flex items-center gap-2 shrink-0" bind:this={settingsPopoverRef}>
+    <!-- Zone 3: Icon Actions + Gear Settings + Primary CTA -->
+    <div class="relative flex items-center gap-1.5 shrink-0" bind:this={settingsPopoverRef}>
+      <button
+        type="button"
+        onclick={handleSyncAll}
+        disabled={!isOnline || syncingAll || filteredPackages.length === 0}
+        title={syncingAll ? 'Syncing...' : 'Sync All Live'}
+        aria-label="Sync All Live"
+        class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+      >
+        <RefreshCw class="h-3.5 w-3.5 {syncingAll ? 'animate-spin' : ''}" />
+      </button>
+
+      {#if storageBackend.mode === 'server'}
+        <button
+          type="button"
+          onclick={serverSyncStatus?.running ? handleCancelServerSync : handleStartServerSync}
+          disabled={!isOnline && !serverSyncStatus?.running}
+          title={serverSyncStatus?.running
+            ? `Server Queue: ${serverSyncStatus.completed}/${serverSyncStatus.total} (click to cancel)`
+            : 'Run Server Queue Sync'}
+          aria-label={serverSyncStatus?.running ? 'Cancel Server Queue Sync' : 'Run Server Queue Sync'}
+          class="inline-flex h-8 items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer {serverSyncStatus?.running
+            ? 'border-[var(--accent-500)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}"
+        >
+          <Server class="h-3.5 w-3.5 {serverSyncStatus?.running ? 'animate-pulse' : ''}" />
+          {#if serverSyncStatus?.running}
+            <span class="font-mono text-[10px] tabular-nums">{serverSyncStatus.completed}/{serverSyncStatus.total}</span>
+          {/if}
+        </button>
+      {/if}
+
+      <button
+        type="button"
+        onclick={() => switchView('docs')}
+        title="Docs & Hosting"
+        aria-label="Docs and Hosting"
+        class="inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors cursor-pointer {activeView === 'stats' && statsTab === 'docs'
+          ? 'border-[var(--accent-500)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}"
+      >
+        <BookOpen class="h-3.5 w-3.5" />
+      </button>
+
       <button
         type="button"
         onclick={() => (showSettingsPopover = !showSettingsPopover)}
@@ -1053,114 +1158,68 @@
       <button
         type="button"
         onclick={() => openAddModal(activeEcosystem === 'all' ? 'javascript' : activeEcosystem, 'single')}
-        class="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-600)] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--accent-700)] whitespace-nowrap shrink-0 cursor-pointer"
+        aria-label="Track Package"
+        class="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-600)] px-2.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--accent-700)] whitespace-nowrap shrink-0 sm:px-3.5 cursor-pointer"
       >
         <Plus class="h-3.5 w-3.5" />
-        Track Package
+        <span class="hidden sm:inline">Track Package</span>
       </button>
 
       {#if showSettingsPopover}
-        <div
-          transition:fly={{ y: -6, duration: 150, easing: cubicOut }}
-          class="absolute top-11 right-0 z-50 w-64 rounded-lg border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-800 dark:bg-slate-900"
-          role="dialog"
-          aria-label="Appearance and workspace preferences"
-        >
-          <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 dark:border-slate-800">
-            <span class="text-xs font-semibold text-slate-900 dark:text-slate-100">Appearance & Sync</span>
-            <button
-              type="button"
-              onclick={toggleTheme}
-              class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-            >
-              {#if settings.theme === 'dark'}
-                <Moon class="h-3.5 w-3.5" /> Dark
-              {:else}
-                <Sun class="h-3.5 w-3.5" /> Light
-              {/if}
-            </button>
-          </div>
-
-          <div class="mt-3 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-            <span>Accent Color</span>
-            <div class="flex items-center gap-1.5" role="group" aria-label="Accent color">
-              {#each ACCENT_PRESETS as preset}
-                {@const activeAccent = (settings.accentColor ?? 'blue') === preset.id}
-                <button
-                  type="button"
-                  onclick={() => setAccentColor(preset.id)}
-                  title={preset.label}
-                  aria-label="Accent color {preset.label}"
-                  aria-pressed={activeAccent}
-                  class="h-4 w-4 rounded-full transition-transform cursor-pointer {activeAccent
-                    ? 'scale-110 ring-2 ring-slate-400 ring-offset-1 ring-offset-white dark:ring-slate-500 dark:ring-offset-slate-900'
-                    : 'opacity-75 hover:scale-105 hover:opacity-100'}"
-                  style="background-color: {preset.c600}"
-                ></button>
-              {/each}
-            </div>
-          </div>
-
-          <label class="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400 cursor-pointer">
-            <span>Auto-sync stale (&gt;12h)</span>
-            <input
-              type="checkbox"
-              checked={settings.autoSyncOnline}
-              onchange={() =>
-                handleUpdateSettings({ ...settings, autoSyncOnline: !settings.autoSyncOnline })}
-              class="h-3.5 w-3.5 accent-[var(--accent-600)]"
-            />
-          </label>
-
-          {#if storageBackend.writeProtected}
-            <div class="mt-3 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-              <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400" for="pkgpulse-write-token">
-                Server Write Token
-              </label>
-              <div class="mt-1 flex items-center gap-1.5">
-                <input
-                  id="pkgpulse-write-token"
-                  type="password"
-                  bind:value={writeTokenInput}
-                  placeholder="Bearer token"
-                  class="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-800 focus:border-[var(--accent-600)] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-                <button
-                  type="button"
-                  onclick={() => {
-                    setServerWriteToken(writeTokenInput);
-                    showToast(writeTokenInput.trim() ? 'Server write token saved' : 'Server write token cleared');
-                  }}
-                  class="rounded border border-slate-200 bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-                >
-                  Save
-                </button>
-              </div>
-            </div>
-          {/if}
-
-          <div class="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-            <button
-              type="button"
-              onclick={() => switchView('stats')}
-              class="text-[11px] font-medium text-[var(--accent-text)] hover:underline cursor-pointer"
-            >
-              App Stats
-            </button>
-            <button
-              type="button"
-              onclick={() => switchView('docs')}
-              class="text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:underline dark:text-slate-300 dark:hover:text-white cursor-pointer"
-            >
-              Docs & GitLab Pages
-            </button>
-          </div>
-        </div>
+        <SettingsPopover
+          {settings}
+          {storageBackend}
+          writeToken={writeTokenInput}
+          onToggleTheme={toggleTheme}
+          onSelectAccent={setAccentColor}
+          onUpdateSettings={handleUpdateSettings}
+          onSaveWriteToken={(token) => {
+            writeTokenInput = token;
+            setServerWriteToken(token);
+            showToast(token.trim() ? 'Server write token saved' : 'Server write token cleared');
+          }}
+          onUpdateSchedule={(hrs) => {
+            void updateServerSyncSchedule(hrs).then((ok) => {
+              if (ok) showToast(hrs > 0 ? `Server cron set to every ${hrs}h` : 'Server cron disabled');
+            });
+          }}
+          onTestWebhook={(url) => {
+            if (!url) {
+              showToast('Webhook URL cleared');
+              return;
+            }
+            void testServerWebhookAlerts(url).then((res) => {
+              if (res) showToast(`Webhook saved (${res.dispatched}/${res.evaluated} alerts sent)`);
+              else showToast('Webhook saved');
+            });
+          }}
+          onNavigate={(target) => switchView(target)}
+        />
       {/if}
     </div>
   </header>
 
-  <div class="mx-auto flex max-w-[1440px]">
+  <!-- Mobile Primary Nav Strip (<768px) -->
+  <nav
+    class="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-200 bg-white px-3 py-1.5 md:hidden dark:border-slate-800 dark:bg-slate-900"
+    aria-label="Mobile Primary"
+  >
+    {#each navItems as item}
+      {@const Icon = item.icon}
+      <button
+        type="button"
+        onclick={() => switchView(item.id)}
+        class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer {activeView === item.id
+          ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+          : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}"
+      >
+        <Icon class="h-3.5 w-3.5" />
+        {item.label}
+      </button>
+    {/each}
+  </nav>
+
+  <div class="flex min-h-0 flex-1 w-full">
     <!-- Sidebar Backdrop (Mobile) -->
     {#if sidebarOpen}
       <button
@@ -1174,7 +1233,7 @@
 
     <!-- Left Workspace Sidebar (Collapsible to Icons-Only on Desktop) -->
     <aside
-      class="fixed top-14 bottom-0 left-0 z-20 flex w-60 flex-col justify-between border-r border-slate-200 bg-white py-4 transition-[width,transform] duration-200 lg:sticky lg:h-[calc(100vh-3.5rem)] lg:translate-x-0 dark:border-slate-800 dark:bg-slate-900 {collapsed
+      class="fixed top-14 bottom-0 left-0 z-20 flex w-60 shrink-0 flex-col justify-between border-r border-slate-200 bg-white py-4 transition-[width,transform] duration-200 lg:static lg:h-full lg:translate-x-0 dark:border-slate-800 dark:bg-slate-900 {collapsed
         ? 'lg:w-16 lg:px-2 px-4'
         : 'lg:w-60 px-4'} {sidebarOpen ? 'translate-x-0' : '-translate-x-full'}"
     >
@@ -1334,79 +1393,14 @@
         </div>
       </div>
 
-      <!-- Bottom Workspace Actions (Compact & Icon-Collapse Safe) -->
-      <div class="space-y-2 border-t border-slate-200 pt-3.5 dark:border-slate-800">
-        <button
-          type="button"
-          onclick={handleSyncAll}
-          disabled={!isOnline || syncingAll || filteredPackages.length === 0}
-          title={syncingAll ? 'Syncing...' : 'Sync All Live'}
-          aria-label="Sync All Live"
-          class="flex w-full items-center justify-center gap-2 rounded-md border border-slate-200 bg-slate-50 {collapsed
-            ? 'lg:h-9 lg:px-0 px-3 py-2'
-            : 'px-3 py-2'} text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-        >
-          <RefreshCw class="h-3.5 w-3.5 shrink-0 {syncingAll ? 'animate-spin' : ''}" />
-          <span class={collapsed ? 'lg:hidden' : ''}>{syncingAll ? 'Syncing...' : 'Sync All Live'}</span>
-        </button>
-
-        {#if storageBackend.mode === 'server'}
-          {#if serverSyncStatus?.running}
-            <div class="rounded-md border border-slate-200 bg-slate-50 p-2 text-[11px] dark:border-slate-700 dark:bg-slate-800/70 {collapsed ? 'lg:hidden' : ''}">
-              <div class="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-200">
-                <span class="font-medium truncate">Server Queue</span>
-                <span class="font-mono tabular-nums">{serverSyncStatus.completed}/{serverSyncStatus.total}</span>
-              </div>
-              <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                <div
-                  class="h-full bg-[var(--accent-600)] transition-all"
-                  style="width: {serverSyncStatus.total > 0 ? Math.min(100, Math.round((serverSyncStatus.completed / serverSyncStatus.total) * 100)) : 0}%"
-                ></div>
-              </div>
-              <button
-                type="button"
-                onclick={handleCancelServerSync}
-                class="mt-1.5 w-full rounded border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
-              >
-                Cancel Queue
-              </button>
-            </div>
-          {:else}
-            <button
-              type="button"
-              onclick={handleStartServerSync}
-              disabled={!isOnline}
-              title="Run rate-limited background sync on server"
-              class="flex w-full items-center justify-center gap-2 rounded-md border border-slate-200 bg-white {collapsed
-                ? 'lg:h-9 lg:px-0 px-3 py-1.5'
-                : 'px-3 py-1.5'} text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <span class={collapsed ? 'lg:hidden' : ''}>Server Queue Sync</span>
-            </button>
-          {/if}
-        {/if}
-
-        <button
-          type="button"
-          onclick={() => switchView('docs')}
-          title="Docs & GitLab Pages"
-          aria-label="Docs and GitLab Pages"
-          class="flex w-full items-center justify-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors cursor-pointer {collapsed
-            ? 'lg:h-9 lg:px-0'
-            : ''} {activeView === 'stats' && statsTab === 'docs'
-            ? 'border-[var(--accent-500)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
-            : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'}"
-        >
-          <BookOpen class="h-3.5 w-3.5 shrink-0" />
-          <span class={collapsed ? 'lg:hidden' : ''}>Docs & Hosting</span>
-        </button>
-
+      <!-- Bottom Workspace Actions (PWA Install only; Sync & Docs moved to top navbar) -->
+      <div class="pt-2">
         <PWAInstallButton compact={collapsed} />
       </div>
     </aside>
 
-    <!-- Main Content Viewport -->
-    <main class="min-w-0 flex-1 px-4 py-6 lg:px-8">
+    <!-- Main Content Viewport (Dedicated Independent Scroll + Full-Width Responsive) -->
+    <main class="smooth-scroll min-w-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5 sm:py-6 lg:px-6 2xl:px-8">
       <!-- Contextual Workspace Heading -->
       <div class="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -1486,7 +1480,7 @@
               {/if}
 
               <!-- 4-Column KPI Strip -->
-              <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
                 <div use:inView={{ delay: 0 }} class="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                   <div class="text-xs text-slate-500 dark:text-slate-400">Total Volume ({tableWindowDays}d)</div>
                   <div class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100" title={formatNumber(kpis.totalWindow)}>
@@ -1701,6 +1695,7 @@
               {storageBreakdown}
               {storageBackend}
               dark={settings.theme === 'dark'}
+              syncing={syncingAll || Boolean(syncingId) || Boolean(serverSyncStatus?.running)}
               initialTab={statsTab}
               onUpdateSettings={handleUpdateSettings}
               onImportPackages={handleImportPackages}

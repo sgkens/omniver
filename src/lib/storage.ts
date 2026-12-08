@@ -536,6 +536,37 @@ export async function cancelServerBackgroundSync(): Promise<ServerSyncStatusInfo
   }
 }
 
+export async function updateServerSyncSchedule(intervalHours: number): Promise<boolean> {
+  if (!(await isServerStorageAvailable())) return false;
+  try {
+    const res = await fetch('/api/sync/schedule', {
+      method: 'POST',
+      headers: buildApiHeaders(true),
+      body: JSON.stringify({ intervalHours }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function testServerWebhookAlerts(
+  webhookUrl: string
+): Promise<{ evaluated: number; dispatched: number } | null> {
+  if (!(await isServerStorageAvailable())) return null;
+  try {
+    const res = await fetch('/api/alerts/test', {
+      method: 'POST',
+      headers: buildApiHeaders(true),
+      body: JSON.stringify({ webhookUrl }),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { evaluated: number; dispatched: number };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchPackageDetailFromServer(id: string): Promise<PackageRecord | null> {
   if (!(await isServerStorageAvailable())) return null;
   try {

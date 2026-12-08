@@ -37,6 +37,7 @@
     storageBreakdown?: StorageBreakdown;
     storageBackend?: StorageBackendInfo;
     dark?: boolean;
+    syncing?: boolean;
     initialTab?: 'telemetry' | 'docs';
     onUpdateSettings: (next: AppSettings) => void;
     onImportPackages: (incoming: PackageRecord[], archiveDaily?: HistoryDailyRow[]) => void;
@@ -52,6 +53,7 @@
     storageBreakdown,
     storageBackend,
     dark = false,
+    syncing = false,
     initialTab = 'telemetry',
     onUpdateSettings,
     onImportPackages,
@@ -65,13 +67,26 @@
   let breakdownChartType = $state<'donut' | 'latency'>('donut');
   let logFilter = $state<'all' | 'ok' | 'errors'>('all');
 
+  let pendingMetrics = $state<ApiMetricsBundle | null>(null);
+
   $effect(() => {
     activeTab = initialTab;
   });
 
+  $effect(() => {
+    if (!syncing && pendingMetrics) {
+      metrics = pendingMetrics;
+      pendingMetrics = null;
+    }
+  });
+
   onMount(() => {
     return subscribeApiMetrics((next) => {
-      metrics = next;
+      if (syncing) {
+        pendingMetrics = next;
+      } else {
+        metrics = next;
+      }
     });
   });
 

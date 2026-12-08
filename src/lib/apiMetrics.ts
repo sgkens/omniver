@@ -83,7 +83,13 @@ export function loadApiMetrics(): ApiMetricsBundle {
   return memoryCache;
 }
 
-function persistAndNotify(bundle: ApiMetricsBundle) {
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flushPersistAndNotify(bundle: ApiMetricsBundle) {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
   memoryCache = bundle;
   if (typeof localStorage !== 'undefined') {
     try {
@@ -101,6 +107,18 @@ function persistAndNotify(bundle: ApiMetricsBundle) {
   }
 }
 
+function persistAndNotify(bundle: ApiMetricsBundle, immediate = false) {
+  memoryCache = bundle;
+  if (immediate) {
+    flushPersistAndNotify(bundle);
+    return;
+  }
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    flushPersistAndNotify(memoryCache ?? bundle);
+  }, 600);
+}
+
 export function subscribeApiMetrics(cb: (bundle: ApiMetricsBundle) => void): () => void {
   listeners.add(cb);
   cb(loadApiMetrics());
@@ -110,7 +128,7 @@ export function subscribeApiMetrics(cb: (bundle: ApiMetricsBundle) => void): () 
 }
 
 export function clearApiMetrics(): void {
-  persistAndNotify(EMPTY_BUNDLE());
+  persistAndNotify(EMPTY_BUNDLE(), true);
 }
 
 export function recordApiHit(params: {

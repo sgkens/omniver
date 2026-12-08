@@ -10,6 +10,8 @@
     GitFork,
     History,
     Layers,
+    Maximize2,
+    Minimize2,
     Package,
     Pencil,
     Pin,
@@ -86,6 +88,8 @@
     onArchiveUpdated,
     onDeletePackage,
   }: Props = $props();
+
+  let expanded = $state(false);
 
   const ecosystem = $derived(inferEcosystem(pkg));
   const primaryChannel = $derived(primaryChannelForEcosystem(ecosystem));
@@ -417,6 +421,16 @@
         return stats.choco30d;
       case 'powershell':
         return stats.psgallery30d;
+      case 'elixir':
+        return stats.hex30d ?? 0;
+      case 'linux':
+        return (stats.flathub30d ?? 0) + (stats.aur30d ?? 0) + (stats.snap30d ?? 0) + (stats.apt30d ?? 0) + (stats.rpm30d ?? 0);
+      case 'packages':
+        return (stats.github30d ?? 0) + (stats.gitlab30d ?? 0);
+      case 'docker':
+        return stats.dockerhub30d ?? 0;
+      case 'vscode':
+        return (stats.vscode30d ?? 0) + (stats.openvsx30d ?? 0);
       default:
         return stats.total30d;
     }
@@ -430,53 +444,24 @@
   aria-modal="true"
   aria-label={pkg.name}
 >
-  <button type="button" class="flex-1 cursor-default" aria-label="Close detail panel" onclick={onClose}></button>
+  {#if !expanded}
+    <button type="button" class="flex-1 cursor-default" aria-label="Close detail panel" onclick={onClose}></button>
+  {/if}
 
   <aside
     transition:fly={{ x: 24, duration: 210, easing: cubicOut }}
-    class="flex h-full w-full max-w-2xl flex-col border-l border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+    class="flex h-full w-full flex-col bg-white transition-all duration-200 dark:bg-slate-900 {expanded
+      ? 'max-w-none'
+      : 'max-w-2xl border-l border-slate-200 dark:border-slate-800'}"
   >
     <!-- Header -->
-    <div class="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-baseline gap-2.5">
+    <div class="border-b border-slate-200 px-4 py-4 sm:px-6 dark:border-slate-800">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
           <h2 class="font-mono text-lg font-semibold text-slate-900 dark:text-slate-100">{pkg.name}</h2>
           <span class="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
             v{pkg.latestVersion} · {ecosystemLabel(ecosystem)} · {pkg.scope}
           </span>
-        </div>
-        <p class="mt-1 text-xs text-slate-600 dark:text-slate-400">
-          {pkg.description || 'No description provided.'}
-        </p>
-        <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
-          <span class="font-mono">Synced {formatRelativeDate(pkg.lastSyncedAt)} ({pkg.syncSource})</span>
-          {#if pkg.unpackedSizeKb}
-            <span>·</span>
-            <span class="font-mono tabular-nums">{pkg.unpackedSizeKb} KB</span>
-          {/if}
-          {#if safeHomepage}
-            <span>·</span>
-              <a
-                href={safeHomepage}
-                target="_blank"
-                rel="noreferrer"
-                class="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
-              >
-                Docs <ExternalLink class="h-3 w-3" />
-              </a>
-            {/if}
-            {#if safeRepository}
-              <span>·</span>
-              <a
-                href={safeRepository}
-                target="_blank"
-                rel="noreferrer"
-                class="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
-              >
-                Repo <ExternalLink class="h-3 w-3" />
-              </a>
-            {/if}
-          </div>
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
@@ -525,12 +510,59 @@
         </button>
         <button
           type="button"
+          onclick={() => (expanded = !expanded)}
+          title={expanded ? 'Revert panel width' : 'Expand full page'}
+          aria-label={expanded ? 'Revert panel width' : 'Expand full page'}
+          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 cursor-pointer"
+        >
+          {#if expanded}
+            <Minimize2 class="h-4 w-4" />
+          {:else}
+            <Maximize2 class="h-4 w-4" />
+          {/if}
+        </button>
+        <button
+          type="button"
           onclick={onClose}
           aria-label="Close panel"
           class="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 cursor-pointer"
         >
           <X class="h-4 w-4" />
         </button>
+      </div>
+      </div>
+
+      <p class="mt-2 w-full text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+        {pkg.description || 'No description provided.'}
+      </p>
+      <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+        <span class="font-mono">Synced {formatRelativeDate(pkg.lastSyncedAt)} ({pkg.syncSource})</span>
+        {#if pkg.unpackedSizeKb}
+          <span>·</span>
+          <span class="font-mono tabular-nums">{pkg.unpackedSizeKb} KB</span>
+        {/if}
+        {#if safeHomepage}
+          <span>·</span>
+          <a
+            href={safeHomepage}
+            target="_blank"
+            rel="noreferrer"
+            class="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
+          >
+            Docs <ExternalLink class="h-3 w-3" />
+          </a>
+        {/if}
+        {#if safeRepository}
+          <span>·</span>
+          <a
+            href={safeRepository}
+            target="_blank"
+            rel="noreferrer"
+            class="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
+          >
+            Repo <ExternalLink class="h-3 w-3" />
+          </a>
+        {/if}
       </div>
     </div>
 
@@ -564,6 +596,11 @@
                 <option value="dotnet">NuGet (.NET)</option>
                 <option value="chocolatey">Chocolatey</option>
                 <option value="powershell">PSGallery</option>
+                <option value="elixir">Elixir (Hex)</option>
+                <option value="linux">Linux Packages</option>
+                <option value="packages">GitHub / GitLab Packages</option>
+                <option value="docker">Docker Hub</option>
+                <option value="vscode">VS Code / Open VSX</option>
               </select>
             </label>
             <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
@@ -843,6 +880,40 @@
           <div>
             <div class="font-semibold">Package Marked Deprecated</div>
             <p class="mt-0.5 text-[11px] opacity-90">{pkg.deprecated}</p>
+          </div>
+        </div>
+      {/if}
+
+      {#if (pkg.usedIn?.length ?? 0) > 0}
+        <div class="rounded-md border border-slate-200 bg-slate-50/80 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-800/40">
+          <div class="font-semibold text-slate-800 dark:text-slate-100">
+            Repo Pinned Usage ({pkg.usedIn?.length})
+          </div>
+          <div class="mt-2 space-y-1.5">
+            {#each pkg.usedIn ?? [] as u (u.repoName + ':' + (u.file ?? ''))}
+              <div class="flex items-center justify-between gap-2 rounded border border-slate-200/80 bg-white px-2.5 py-1.5 dark:border-slate-700/60 dark:bg-slate-900/70">
+                <div class="min-w-0">
+                  <span class="font-mono font-medium text-slate-900 dark:text-slate-100">{u.repoName}</span>
+                  {#if u.file}
+                    <span class="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400">({u.file}{u.dev ? ', dev' : ''})</span>
+                  {/if}
+                </div>
+                <span class="font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                  {u.pinnedVersion} → v{pkg.latestVersion}
+                </span>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if pkg.syncErrors && Object.keys(pkg.syncErrors).length > 0}
+        <div class="rounded-md border border-amber-200 bg-amber-50/80 p-3 text-xs dark:border-amber-900/60 dark:bg-amber-950/30">
+          <div class="font-semibold text-amber-800 dark:text-amber-200">Channel Diagnostics</div>
+          <div class="mt-1 space-y-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+            {#each Object.entries(pkg.syncErrors) as [ch, msg]}
+              <div><span class="font-mono font-semibold">{ch}:</span> {msg}</div>
+            {/each}
           </div>
         </div>
       {/if}

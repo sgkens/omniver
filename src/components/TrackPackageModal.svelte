@@ -237,6 +237,65 @@
         { label: 'PSScriptAnalyzer', name: 'PSScriptAnalyzer' },
       ],
     },
+    {
+      id: 'elixir',
+      label: 'Elixir',
+      icon: Gem,
+      placeholder: 'phoenix, ecto, plug...',
+      registryTitle: 'Hex.pm Package Name',
+      registryHint: 'Syncs releases, lifetime downloads, and repository metadata from Hex.pm.',
+      examples: [
+        { label: 'phoenix', name: 'phoenix' },
+        { label: 'ecto', name: 'ecto' },
+      ],
+    },
+    {
+      id: 'linux',
+      label: 'Linux',
+      icon: Terminal,
+      placeholder: 'org.mozilla.firefox, neovim, vlc...',
+      registryTitle: 'Linux Package ID (Flathub / AUR / Snap / APT / RPM)',
+      registryHint: 'Tracks Flathub installs, Arch AUR votes, Snapcraft, Debian APT, and Fedora RPM.',
+      examples: [
+        { label: 'Flathub Firefox', name: 'org.mozilla.firefox' },
+        { label: 'AUR paru', name: 'paru' },
+      ],
+    },
+    {
+      id: 'packages',
+      label: 'GH / GL',
+      icon: Package,
+      placeholder: 'owner/container/pkg or group/project...',
+      registryTitle: 'GitHub or GitLab Package Path',
+      registryHint: 'Unified interface for GitHub Packages (owner/type/name) and GitLab Package Registry (group/project).',
+      examples: [
+        { label: 'gitlab-org/gitlab', name: 'gitlab-org/gitlab' },
+      ],
+    },
+    {
+      id: 'docker',
+      label: 'Docker Hub',
+      icon: Package,
+      placeholder: 'library/nginx, sgkens/pkgpulse...',
+      registryTitle: 'Docker Hub Repository',
+      registryHint: 'Syncs pull counts, tags, image sizes, and descriptions from Docker Hub v2.',
+      examples: [
+        { label: 'nginx', name: 'library/nginx' },
+        { label: 'sgkens/pkgpulse', name: 'sgkens/pkgpulse' },
+      ],
+    },
+    {
+      id: 'vscode',
+      label: 'VS Code',
+      icon: Code2,
+      placeholder: 'esbenp.prettier-vscode, ms-python.python...',
+      registryTitle: 'Extension ID (publisher.extension)',
+      registryHint: 'Tracks installs, versions, and metadata across both VS Code Marketplace and Open VSX.',
+      examples: [
+        { label: 'Prettier', name: 'esbenp.prettier-vscode' },
+        { label: 'ESLint', name: 'dbaeumer.vscode-eslint' },
+      ],
+    },
   ];
 
   const activeMeta = $derived(
@@ -504,7 +563,9 @@
               jsdelivr: useJsdelivr ? (jsdelivrSlug.trim() || normalizedJs) : undefined,
               umd: useUmd ? (umdSlug.trim() || normalizedJs) : undefined,
             }
-          : { [primaryCh]: slugVal };
+          : ecosystem === 'vscode'
+            ? { vscode: slugVal, openvsx: slugVal }
+            : { [primaryCh]: slugVal };
 
       const defaultChannel: RegistryChannel =
         ecosystem === 'javascript'
@@ -666,7 +727,19 @@
 
     const scope = manifestScopeOverride.trim() || parsedManifest.projectScope;
     const records = chosen.map((item) =>
-      buildPackageRecordFromManifest(item.name, parsedManifest.ecosystem, scope)
+      buildPackageRecordFromManifest(
+        item.name,
+        parsedManifest.ecosystem,
+        scope,
+        item.version
+          ? {
+              repoName: parsedManifest.projectScope,
+              pinnedVersion: item.version,
+              file: manifestFilename || parsedManifest.detectedFormat,
+              dev: item.dev,
+            }
+          : undefined
+      )
     );
 
     if (onBatchAddPackages) {

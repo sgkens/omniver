@@ -22,6 +22,9 @@
     formatRelativeDate,
     formatSignedPct,
     inferEcosystem,
+    primaryChannelForEcosystem,
+    registryBadgeClass,
+    registryColorClass,
     trendColor,
   } from '../lib/utils';
 
@@ -206,20 +209,12 @@
       .join(' ');
   }
 
-  function channelList(pkg: PackageRecord): string {
-    const list: string[] = [];
-    if (pkg.channels.npm) list.push('npm');
-    if (pkg.channels.jsr) list.push('JSR');
-    if (pkg.channels.jsdelivr) list.push('jsDelivr');
-    if (pkg.channels.umd) list.push('UMD');
-    if (pkg.channels.rubygems) list.push('RubyGems');
-    if (pkg.channels.pypi) list.push('PyPI');
-    if (pkg.channels.cargo) list.push('Cargo');
-    if (pkg.channels.composer) list.push('Composer');
-    if (pkg.channels.nuget) list.push('NuGet');
-    if (pkg.channels.choco) list.push('Chocolatey');
-    if (pkg.channels.psgallery) list.push('PSGallery');
-    return list.join(' · ') || 'Manual';
+  function channelEntries(pkg: PackageRecord): Array<{ key: RegistryChannel; label: string }> {
+    const out: Array<{ key: RegistryChannel; label: string }> = [];
+    for (const [k, v] of Object.entries(pkg.channels)) {
+      if (v) out.push({ key: k as RegistryChannel, label: k });
+    }
+    return out;
   }
 
   function channelVolume(stats: ReturnType<typeof computePackageStats>): number {
@@ -493,8 +488,14 @@
                   {pkg.description || 'No description'}
                 </div>
               </td>
-              <td class="px-3 py-2.5 text-[11px] text-slate-600 whitespace-nowrap dark:text-slate-300">
-                {channelList(pkg)}
+              <td class="px-3 py-2.5 text-[11px] whitespace-nowrap">
+                <div class="flex flex-wrap items-center gap-1">
+                  {#each channelEntries(pkg) as ch}
+                    <span class="inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium {registryBadgeClass(ch.key)}">
+                      {ch.label}
+                    </span>
+                  {/each}
+                </div>
               </td>
               <td class="px-3 py-2.5 whitespace-nowrap">
                 <div class="font-mono text-slate-900 tabular-nums dark:text-slate-100">
@@ -505,7 +506,7 @@
                 </div>
               </td>
               <td
-                class="px-3 py-2.5 text-right font-mono font-medium text-slate-900 tabular-nums whitespace-nowrap dark:text-slate-100"
+                class="px-3 py-2.5 text-right font-mono font-medium tabular-nums whitespace-nowrap {registryColorClass(primaryChannelForEcosystem(rowEco))}"
                 title={isCumulativeOnly ? 'Daily history not provided by registry; see Lifetime column' : formatNumber(vol)}
               >
                 {isCumulativeOnly ? '—' : formatCompact(vol)}
