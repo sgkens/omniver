@@ -6,7 +6,12 @@ export type Ecosystem =
   | 'php'
   | 'dotnet'
   | 'chocolatey'
-  | 'powershell';
+  | 'powershell'
+  | 'elixir'
+  | 'linux'
+  | 'packages'
+  | 'docker'
+  | 'vscode';
 
 export type RegistryChannel =
   | 'npm'
@@ -19,7 +24,18 @@ export type RegistryChannel =
   | 'composer'
   | 'nuget'
   | 'choco'
-  | 'psgallery';
+  | 'psgallery'
+  | 'hex'
+  | 'aur'
+  | 'flathub'
+  | 'snap'
+  | 'apt'
+  | 'rpm'
+  | 'github'
+  | 'gitlab'
+  | 'dockerhub'
+  | 'vscode'
+  | 'openvsx';
 
 export interface DailyMetricPoint {
   date: string; // YYYY-MM-DD
@@ -34,6 +50,17 @@ export interface DailyMetricPoint {
   nuget?: number;
   choco?: number;
   psgallery?: number;
+  hex?: number;
+  aur?: number;
+  flathub?: number;
+  snap?: number;
+  apt?: number;
+  rpm?: number;
+  github?: number;
+  gitlab?: number;
+  dockerhub?: number;
+  vscode?: number;
+  openvsx?: number;
 }
 
 export interface ReleaseEntry {
@@ -58,6 +85,17 @@ export interface ChannelConfig {
   nuget?: string;
   choco?: string;
   psgallery?: string;
+  hex?: string;
+  aur?: string;
+  flathub?: string;
+  snap?: string;
+  apt?: string;
+  rpm?: string;
+  github?: string;
+  gitlab?: string;
+  dockerhub?: string;
+  vscode?: string;
+  openvsx?: string;
 }
 
 export interface VersionBreakdownItem {
@@ -81,6 +119,13 @@ export interface SecurityAdvisory {
   severity?: 'CRITICAL' | 'HIGH' | 'MODERATE' | 'LOW' | 'UNKNOWN';
   fixedIn?: string;
   url?: string;
+}
+
+export interface RepoUsageEntry {
+  repoName: string;
+  pinnedVersion: string;
+  file?: string;
+  dev?: boolean;
 }
 
 export interface BundleMetrics {
@@ -110,11 +155,13 @@ export interface PackageRecord {
   bundleMetrics?: BundleMetrics;
   advisories?: SecurityAdvisory[];
   versionBreakdown?: VersionBreakdownItem[];
+  usedIn?: RepoUsageEntry[];
   dailySeries: DailyMetricPoint[];
   releases: ReleaseEntry[];
   lastSyncedAt: string | null;
   syncSource: 'live' | 'snapshot' | 'manual';
   syncStatus?: Partial<Record<RegistryChannel, string>>;
+  syncErrors?: Partial<Record<RegistryChannel, string>>;
 }
 
 export interface PackageStatsSummary {
@@ -129,6 +176,17 @@ export interface PackageStatsSummary {
   nuget30d: number;
   choco30d: number;
   psgallery30d: number;
+  hex30d?: number;
+  aur30d?: number;
+  flathub30d?: number;
+  snap30d?: number;
+  apt30d?: number;
+  rpm30d?: number;
+  github30d?: number;
+  gitlab30d?: number;
+  dockerhub30d?: number;
+  vscode30d?: number;
+  openvsx30d?: number;
   total30d: number;
   cdnHits30d: number;
   prev30d: number;
@@ -150,6 +208,18 @@ export interface AppSettings {
   alertThresholdPct?: number;
   staleDaysThreshold?: number;
   sidebarCollapsed?: boolean;
+  webhookUrl?: string;
+  alertsEnabled?: boolean;
+  autoSyncIntervalHours?: number;
+}
+
+export type UserRole = 'admin' | 'editor' | 'viewer';
+
+export interface AuthSessionInfo {
+  authEnabled: boolean;
+  authenticated: boolean;
+  username?: string;
+  role?: UserRole;
 }
 
 export type ApiTransport = 'direct' | 'local-proxy' | 'cors-relay';

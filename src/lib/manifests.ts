@@ -1,9 +1,10 @@
-import type { Ecosystem, PackageRecord } from './types';
-import { inferEcosystem, parseScope, primaryChannelForEcosystem, slugId } from './utils';
+import type { Ecosystem, PackageRecord, RepoUsageEntry } from './types.ts';
+import { inferEcosystem, parseScope, primaryChannelForEcosystem, slugId } from './utils.ts';
 
 export interface ParsedManifestPackage {
   name: string;
   dev: boolean;
+  version?: string;
 }
 
 export interface ManifestParseResult {
@@ -81,19 +82,19 @@ export function parseManifestContent(
         const pkgs: ParsedManifestPackage[] = [];
         const seen = new Set<string>();
 
-        for (const dep of Object.keys(req)) {
+        for (const [dep, val] of Object.entries(req)) {
           if (dep === 'php' || dep.startsWith('ext-') || dep.startsWith('lib-') || !dep.includes('/')) continue;
           if (!seen.has(dep.toLowerCase())) {
             seen.add(dep.toLowerCase());
-            pkgs.push({ name: dep, dev: false });
+            pkgs.push({ name: dep, dev: false, version: typeof val === 'string' ? val : undefined });
           }
         }
         if (includeDev) {
-          for (const dep of Object.keys(reqDev)) {
+          for (const [dep, val] of Object.entries(reqDev)) {
             if (dep === 'php' || dep.startsWith('ext-') || dep.startsWith('lib-') || !dep.includes('/')) continue;
             if (!seen.has(dep.toLowerCase())) {
               seen.add(dep.toLowerCase());
-              pkgs.push({ name: dep, dev: true });
+              pkgs.push({ name: dep, dev: true, version: typeof val === 'string' ? val : undefined });
             }
           }
         }
@@ -115,17 +116,17 @@ export function parseManifestContent(
       const pkgs: ParsedManifestPackage[] = [];
       const seen = new Set<string>();
 
-      const pushJs = (k: string, dev: boolean) => {
+      const pushJs = (k: string, dev: boolean, val?: unknown) => {
         const clean = k.trim();
         if (!clean || seen.has(clean.toLowerCase())) return;
         seen.add(clean.toLowerCase());
-        pkgs.push({ name: clean, dev });
+        pkgs.push({ name: clean, dev, version: typeof val === 'string' ? val : undefined });
       };
 
-      for (const k of Object.keys(deps)) pushJs(k, false);
-      for (const k of Object.keys(peerDeps)) pushJs(k, false);
+      for (const [k, v] of Object.entries(deps)) pushJs(k, false, v);
+      for (const [k, v] of Object.entries(peerDeps)) pushJs(k, false, v);
       if (includeDev) {
-        for (const k of Object.keys(devDeps)) pushJs(k, true);
+        for (const [k, v] of Object.entries(devDeps)) pushJs(k, true, v);
       }
 
       const rawName = typeof json.name === 'string' ? json.name : 'app';
@@ -279,7 +280,29 @@ export function parseManifestContent(
     };
   }
 
-  // 6. requirements.txt fallback
+  // 6. mix.exs (Elixir / Hex)
+  if (nameLower === 'mix.exs' || content.includes('defp deps')) {
+    const pkgs: ParsedManifestPackage[] = [];
+    const seen = new Set<string>();
+    const depRe = /\{\s*:([a-z0-9_]+)\s*(?:,\s*"([^"]+)")?/g;
+    let m: RegExpExecArray | null;
+    while ((m = depRe.exec(content)) !== null) {
+      const dep = m[1];
+      if (!dep || seen.has(dep)) continue;
+      seen.add(dep);
+      pkgs.push({ name: dep, dev: false, version: m[2] || undefined });
+    }
+    if (pkgs.length > 0) {
+      return {
+        ecosystem: 'elixir',
+        detectedFormat: 'mix.exs',
+        projectScope: 'hex',
+        packages: pkgs,
+      };
+    }
+  }
+
+  // 7. requirements.txt fallback
   if (nameLower.includes('requirements') || nameLower.endsWith('.txt') || /^[A-Za-z0-9._-]+\s*(?:==|>=|<=|~=|!=|>|<|$)/m.test(content)) {
     const pkgs: ParsedManifestPackage[] = [];
     const seen = new Set<string>();
@@ -307,7 +330,8 @@ export function parseManifestContent(
 export function buildPackageRecordFromManifest(
   name: string,
   ecosystem: Ecosystem,
-  scopeOverride?: string
+  scopeOverride?: string,
+  usage?: RepoUsageEntry
 ): PackageRecord {
   const today = new Date().toISOString().slice(0, 10);
   const primary = primaryChannelForEcosystem(ecosystem);
@@ -356,6 +380,7 @@ export function buildPackageRecordFromManifest(
     ],
     lastSyncedAt: null,
     syncSource: 'manual',
+    ...(usage ? { usedIn: [usage] } : {}),
   };
 
   // Ensure inferEcosystem matches cleanly

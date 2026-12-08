@@ -15,6 +15,11 @@ export function inferEcosystem(pkg: Pick<PackageRecord, 'ecosystem' | 'channels'
   if (pkg.channels.nuget && !pkg.channels.npm && !pkg.channels.jsr) return 'dotnet';
   if (pkg.channels.choco && !pkg.channels.npm && !pkg.channels.jsr) return 'chocolatey';
   if (pkg.channels.psgallery && !pkg.channels.npm && !pkg.channels.jsr) return 'powershell';
+  if (pkg.channels.hex && !pkg.channels.npm && !pkg.channels.jsr) return 'elixir';
+  if (pkg.channels.aur || pkg.channels.flathub || pkg.channels.snap || pkg.channels.apt || pkg.channels.rpm) return 'linux';
+  if (pkg.channels.github || pkg.channels.gitlab) return 'packages';
+  if (pkg.channels.dockerhub) return 'docker';
+  if (pkg.channels.vscode || pkg.channels.openvsx) return 'vscode';
   return 'javascript';
 }
 
@@ -36,6 +41,16 @@ export function ecosystemLabel(eco: Ecosystem): string {
       return 'Chocolatey';
     case 'powershell':
       return 'PSGallery';
+    case 'elixir':
+      return 'Elixir (Hex)';
+    case 'linux':
+      return 'Linux Packages';
+    case 'packages':
+      return 'GitHub / GitLab';
+    case 'docker':
+      return 'Docker Hub';
+    case 'vscode':
+      return 'VS Code / Open VSX';
   }
 }
 
@@ -55,6 +70,16 @@ export function primaryChannelForEcosystem(eco: Ecosystem): RegistryChannel {
       return 'choco';
     case 'powershell':
       return 'psgallery';
+    case 'elixir':
+      return 'hex';
+    case 'linux':
+      return 'flathub';
+    case 'packages':
+      return 'github';
+    case 'docker':
+      return 'dockerhub';
+    case 'vscode':
+      return 'vscode';
     default:
       return 'npm';
   }
@@ -67,7 +92,16 @@ export function ecosystemSupportsCdn(eco: Ecosystem): boolean {
 export function ecosystemTelemetryMode(
   eco: Ecosystem
 ): 'daily' | 'daily-snapshot' | 'cumulative' {
-  if (eco === 'dotnet' || eco === 'chocolatey' || eco === 'powershell') {
+  if (
+    eco === 'dotnet' ||
+    eco === 'chocolatey' ||
+    eco === 'powershell' ||
+    eco === 'elixir' ||
+    eco === 'linux' ||
+    eco === 'packages' ||
+    eco === 'docker' ||
+    eco === 'vscode'
+  ) {
     return 'cumulative';
   }
   if (eco === 'php') {
@@ -98,6 +132,84 @@ export function sanitizePackageRecord(pkg: PackageRecord): PackageRecord {
       ...pkg,
       ecosystem: eco,
       channels: cleanChannels,
+      dailySeries: cleanedSeries,
+    };
+  }
+
+  if (eco === 'linux') {
+    const cleanChannels = {
+      aur: pkg.channels.aur || undefined,
+      flathub: pkg.channels.flathub || undefined,
+      snap: pkg.channels.snap || undefined,
+      apt: pkg.channels.apt || undefined,
+      rpm: pkg.channels.rpm || undefined,
+    };
+    const cleanedSeries = pkg.dailySeries.map((pt) => ({
+      date: pt.date,
+      npm: 0,
+      jsr: 0,
+      jsdelivr: 0,
+      umd: 0,
+      aur: Number(pt.aur ?? 0) || 0,
+      flathub: Number(pt.flathub ?? 0) || 0,
+      snap: Number(pt.snap ?? 0) || 0,
+      apt: Number(pt.apt ?? 0) || 0,
+      rpm: Number(pt.rpm ?? 0) || 0,
+    }));
+    return {
+      ...pkg,
+      ecosystem: eco,
+      channels: cleanChannels,
+      bundleMetrics: undefined,
+      deprecated: undefined,
+      dailySeries: cleanedSeries,
+    };
+  }
+
+  if (eco === 'packages') {
+    const cleanChannels = {
+      github: pkg.channels.github || undefined,
+      gitlab: pkg.channels.gitlab || undefined,
+    };
+    const cleanedSeries = pkg.dailySeries.map((pt) => ({
+      date: pt.date,
+      npm: 0,
+      jsr: 0,
+      jsdelivr: 0,
+      umd: 0,
+      github: Number(pt.github ?? 0) || 0,
+      gitlab: Number(pt.gitlab ?? 0) || 0,
+    }));
+    return {
+      ...pkg,
+      ecosystem: eco,
+      channels: cleanChannels,
+      bundleMetrics: undefined,
+      deprecated: undefined,
+      dailySeries: cleanedSeries,
+    };
+  }
+
+  if (eco === 'vscode') {
+    const cleanChannels = {
+      vscode: pkg.channels.vscode || undefined,
+      openvsx: pkg.channels.openvsx || undefined,
+    };
+    const cleanedSeries = pkg.dailySeries.map((pt) => ({
+      date: pt.date,
+      npm: 0,
+      jsr: 0,
+      jsdelivr: 0,
+      umd: 0,
+      vscode: Number(pt.vscode ?? 0) || 0,
+      openvsx: Number(pt.openvsx ?? 0) || 0,
+    }));
+    return {
+      ...pkg,
+      ecosystem: eco,
+      channels: cleanChannels,
+      bundleMetrics: undefined,
+      deprecated: undefined,
       dailySeries: cleanedSeries,
     };
   }
@@ -143,6 +255,11 @@ export function parseScope(pkgName: string, ecosystem: Ecosystem = 'javascript')
   if (ecosystem === 'dotnet') return 'nuget';
   if (ecosystem === 'chocolatey') return 'choco';
   if (ecosystem === 'powershell') return 'psgallery';
+  if (ecosystem === 'elixir') return 'hex';
+  if (ecosystem === 'linux') return 'linux';
+  if (ecosystem === 'packages') return 'packages';
+  if (ecosystem === 'docker') return 'dockerhub';
+  if (ecosystem === 'vscode') return 'vscode';
   if (trimmed.startsWith('@') && trimmed.includes('/')) {
     return trimmed.split('/')[0];
   }
@@ -219,7 +336,18 @@ export function pointTotal(pt: DailyMetricPoint): number {
     (pt.composer || 0) +
     (pt.nuget || 0) +
     (pt.choco || 0) +
-    (pt.psgallery || 0)
+    (pt.psgallery || 0) +
+    (pt.hex || 0) +
+    (pt.aur || 0) +
+    (pt.flathub || 0) +
+    (pt.snap || 0) +
+    (pt.apt || 0) +
+    (pt.rpm || 0) +
+    (pt.github || 0) +
+    (pt.gitlab || 0) +
+    (pt.dockerhub || 0) +
+    (pt.vscode || 0) +
+    (pt.openvsx || 0)
   );
 }
 
@@ -314,6 +442,17 @@ export function computePackageStats(pkg: PackageRecord, windowDays = 30): Packag
   let nuget30d = 0;
   let choco30d = 0;
   let psgallery30d = 0;
+  let hex30d = 0;
+  let aur30d = 0;
+  let flathub30d = 0;
+  let snap30d = 0;
+  let apt30d = 0;
+  let rpm30d = 0;
+  let github30d = 0;
+  let gitlab30d = 0;
+  let dockerhub30d = 0;
+  let vscode30d = 0;
+  let openvsx30d = 0;
 
   for (const pt of recent) {
     npm30d += pt.npm || 0;
@@ -327,6 +466,17 @@ export function computePackageStats(pkg: PackageRecord, windowDays = 30): Packag
     nuget30d += pt.nuget || 0;
     choco30d += pt.choco || 0;
     psgallery30d += pt.psgallery || 0;
+    hex30d += pt.hex || 0;
+    aur30d += pt.aur || 0;
+    flathub30d += pt.flathub || 0;
+    snap30d += pt.snap || 0;
+    apt30d += pt.apt || 0;
+    rpm30d += pt.rpm || 0;
+    github30d += pt.github || 0;
+    gitlab30d += pt.gitlab || 0;
+    dockerhub30d += pt.dockerhub || 0;
+    vscode30d += pt.vscode || 0;
+    openvsx30d += pt.openvsx || 0;
   }
 
   let prev30d = 0;
@@ -346,7 +496,18 @@ export function computePackageStats(pkg: PackageRecord, windowDays = 30): Packag
     composer30d +
     nuget30d +
     choco30d +
-    psgallery30d;
+    psgallery30d +
+    hex30d +
+    aur30d +
+    flathub30d +
+    snap30d +
+    apt30d +
+    rpm30d +
+    github30d +
+    gitlab30d +
+    dockerhub30d +
+    vscode30d +
+    openvsx30d;
   const cdnHits30d = eco === 'javascript' ? jsdelivr30d + umd30d : 0;
 
   let trendPct = 0;
@@ -375,6 +536,17 @@ export function computePackageStats(pkg: PackageRecord, windowDays = 30): Packag
     nuget30d,
     choco30d,
     psgallery30d,
+    hex30d,
+    aur30d,
+    flathub30d,
+    snap30d,
+    apt30d,
+    rpm30d,
+    github30d,
+    gitlab30d,
+    dockerhub30d,
+    vscode30d,
+    openvsx30d,
     total30d,
     cdnHits30d,
     prev30d,
@@ -538,6 +710,28 @@ export function channelLabel(channel: RegistryChannel): string {
       return 'Chocolatey';
     case 'psgallery':
       return 'PSGallery';
+    case 'hex':
+      return 'Hex.pm';
+    case 'aur':
+      return 'Arch AUR';
+    case 'flathub':
+      return 'Flathub';
+    case 'snap':
+      return 'Snapcraft';
+    case 'apt':
+      return 'Debian / APT';
+    case 'rpm':
+      return 'Fedora / RPM';
+    case 'github':
+      return 'GitHub Packages';
+    case 'gitlab':
+      return 'GitLab Packages';
+    case 'dockerhub':
+      return 'Docker Hub';
+    case 'vscode':
+      return 'VS Code Marketplace';
+    case 'openvsx':
+      return 'Open VSX';
   }
 }
 
@@ -806,4 +1000,76 @@ export function buildMarkdownReport(packages: PackageRecord[]): string {
     );
   }
   return lines.join('\n');
+}
+
+const REGISTRY_TEXT_COLORS: Record<string, string> = {
+  npm: 'text-rose-600 dark:text-rose-400',
+  jsr: 'text-amber-600 dark:text-amber-400',
+  jsdelivr: 'text-orange-600 dark:text-orange-400',
+  umd: 'text-sky-600 dark:text-sky-400',
+  rubygems: 'text-red-600 dark:text-red-400',
+  ruby: 'text-red-600 dark:text-red-400',
+  pypi: 'text-blue-600 dark:text-blue-400',
+  python: 'text-blue-600 dark:text-blue-400',
+  cargo: 'text-orange-600 dark:text-orange-400',
+  rust: 'text-orange-600 dark:text-orange-400',
+  composer: 'text-indigo-600 dark:text-indigo-400',
+  php: 'text-indigo-600 dark:text-indigo-400',
+  nuget: 'text-sky-700 dark:text-sky-400',
+  dotnet: 'text-sky-700 dark:text-sky-400',
+  choco: 'text-cyan-600 dark:text-cyan-400',
+  chocolatey: 'text-cyan-600 dark:text-cyan-400',
+  psgallery: 'text-blue-700 dark:text-blue-400',
+  powershell: 'text-blue-700 dark:text-blue-400',
+  hex: 'text-purple-600 dark:text-purple-400',
+  elixir: 'text-purple-600 dark:text-purple-400',
+  aur: 'text-cyan-700 dark:text-cyan-400',
+  flathub: 'text-emerald-600 dark:text-emerald-400',
+  snap: 'text-teal-600 dark:text-teal-400',
+  apt: 'text-rose-700 dark:text-rose-400',
+  rpm: 'text-blue-600 dark:text-blue-400',
+  linux: 'text-emerald-600 dark:text-emerald-400',
+  github: 'text-violet-600 dark:text-violet-400',
+  gitlab: 'text-orange-600 dark:text-orange-400',
+  packages: 'text-violet-600 dark:text-violet-400',
+  dockerhub: 'text-sky-600 dark:text-sky-400',
+  docker: 'text-sky-600 dark:text-sky-400',
+  vscode: 'text-blue-600 dark:text-blue-400',
+  openvsx: 'text-purple-600 dark:text-purple-400',
+};
+
+const REGISTRY_BADGE_COLORS: Record<string, string> = {
+  npm: 'border-rose-200/80 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300',
+  jsr: 'border-amber-200/80 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300',
+  jsdelivr: 'border-orange-200/80 bg-orange-50 text-orange-700 dark:border-orange-900/60 dark:bg-orange-950/40 dark:text-orange-300',
+  umd: 'border-sky-200/80 bg-sky-50 text-sky-700 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300',
+  rubygems: 'border-red-200/80 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300',
+  pypi: 'border-blue-200/80 bg-blue-50 text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300',
+  cargo: 'border-orange-200/80 bg-orange-50 text-orange-800 dark:border-orange-900/60 dark:bg-orange-950/40 dark:text-orange-300',
+  composer: 'border-indigo-200/80 bg-indigo-50 text-indigo-700 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-300',
+  nuget: 'border-sky-200/80 bg-sky-50 text-sky-800 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300',
+  choco: 'border-cyan-200/80 bg-cyan-50 text-cyan-700 dark:border-cyan-900/60 dark:bg-cyan-950/40 dark:text-cyan-300',
+  psgallery: 'border-blue-200/80 bg-blue-50 text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300',
+  hex: 'border-purple-200/80 bg-purple-50 text-purple-700 dark:border-purple-900/60 dark:bg-purple-950/40 dark:text-purple-300',
+  aur: 'border-cyan-200/80 bg-cyan-50 text-cyan-800 dark:border-cyan-900/60 dark:bg-cyan-950/40 dark:text-cyan-300',
+  flathub: 'border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300',
+  snap: 'border-teal-200/80 bg-teal-50 text-teal-700 dark:border-teal-900/60 dark:bg-teal-950/40 dark:text-teal-300',
+  apt: 'border-rose-200/80 bg-rose-50 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300',
+  rpm: 'border-blue-200/80 bg-blue-50 text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300',
+  github: 'border-violet-200/80 bg-violet-50 text-violet-700 dark:border-violet-900/60 dark:bg-violet-950/40 dark:text-violet-300',
+  gitlab: 'border-orange-200/80 bg-orange-50 text-orange-700 dark:border-orange-900/60 dark:bg-orange-950/40 dark:text-orange-300',
+  dockerhub: 'border-sky-200/80 bg-sky-50 text-sky-700 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300',
+  vscode: 'border-blue-200/80 bg-blue-50 text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300',
+  openvsx: 'border-purple-200/80 bg-purple-50 text-purple-700 dark:border-purple-900/60 dark:bg-purple-950/40 dark:text-purple-300',
+};
+
+export function registryColorClass(key: string): string {
+  return REGISTRY_TEXT_COLORS[key] ?? 'text-slate-900 dark:text-slate-100';
+}
+
+export function registryBadgeClass(key: string): string {
+  return (
+    REGISTRY_BADGE_COLORS[key] ??
+    'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+  );
 }

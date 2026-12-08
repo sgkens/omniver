@@ -77,7 +77,7 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /^https:\/\/(api\.npmjs\.org|registry\.npmjs\.org|data\.jsdelivr\.com|jsr\.io|api\.jsr\.io|bundlephobia\.com|rubygems\.org|bestgems\.org|pypi\.org|pypistats\.org|crates\.io|packagist\.org|repo\.packagist\.org|api\.nuget\.org|azuresearch-usnc\.nuget\.org|community\.chocolatey\.org|www\.powershellgallery\.com|api\.github\.com|gitlab\.com|api\.osv\.dev)\/.*/i,
+              urlPattern: /^https:\/\/(api\.npmjs\.org|registry\.npmjs\.org|data\.jsdelivr\.com|jsr\.io|api\.jsr\.io|bundlephobia\.com|rubygems\.org|bestgems\.org|pypi\.org|pypistats\.org|crates\.io|packagist\.org|repo\.packagist\.org|api\.nuget\.org|azuresearch-usnc\.nuget\.org|community\.chocolatey\.org|www\.powershellgallery\.com|hex\.pm|aur\.archlinux\.org|flathub\.org|api\.snapcraft\.io|sources\.debian\.org|src\.fedoraproject\.org|hub\.docker\.com|marketplace\.visualstudio\.com|open-vsx\.org|api\.github\.com|gitlab\.com|api\.osv\.dev)\/.*/i,
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'registry-api-cache',

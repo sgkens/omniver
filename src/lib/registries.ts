@@ -580,14 +580,37 @@ async function fetchWithFallback(
   return direct;
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 8000): Promise<T | null> {
+interface FetchDiagnosticResult<T> {
+  data: T | null;
+  status: number;
+  error?: string;
+}
+
+async function fetchJsonDiagnostic<T>(
+  url: string,
+  timeoutMs = 8000
+): Promise<FetchDiagnosticResult<T>> {
   try {
     const res = await fetchWithFallback(url, 'application/json', timeoutMs);
-    if (!res?.ok) return null;
-    return (await res.json()) as T;
+    if (!res) return { data: null, status: 0, error: 'Network error or timeout' };
+    if (!res.ok) {
+      const label =
+        res.status === 429
+          ? 'Rate limited (429)'
+          : res.status >= 500
+            ? `Upstream HTTP ${res.status}`
+            : `HTTP ${res.status}`;
+      return { data: null, status: res.status, error: label };
+    }
+    return { data: (await res.json()) as T, status: res.status };
   } catch {
-    return null;
+    return { data: null, status: 0, error: 'Invalid JSON or timeout' };
   }
+}
+
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 8000): Promise<T | null> {
+  const res = await fetchJsonDiagnostic<T>(url, timeoutMs);
+  return res.data;
 }
 
 async function postJsonWithFallback<T>(
@@ -1604,6 +1627,7 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
   const incomingDays = new Map<string, Partial<DailyMetricPoint>>();
   const newReleases: ReleaseEntry[] = [...pkg.releases];
   const syncStatus: Partial<Record<RegistryChannel, string>> = {};
+  const syncErrors: Partial<Record<RegistryChannel, string>> = {};
   const ecosystem = inferEcosystem(pkg);
 
   let description = pkg.description;
@@ -1652,19 +1676,23 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
     for (const candidate of npmCandidates) {
       const encoded = encodeURIComponent(candidate);
       const [dlRes, metaRes] = await Promise.all([
-        fetchJsonWithTimeout<NpmDownloadRangeResponse>(
+        fetchJsonDiagnostic<NpmDownloadRangeResponse>(
           `https://api.npmjs.org/downloads/range/${npmStartStr}:${npmEndStr}/${encoded}`,
           9500
         ),
-        fetchJsonWithTimeout<NpmRegistryResponse>(
+        fetchJsonDiagnostic<NpmRegistryResponse>(
           `https://registry.npmjs.org/${encoded}`
         ),
       ]);
-      if (dlRes?.downloads?.length || metaRes) {
+      if (dlRes.data?.downloads?.length || metaRes.data) {
         npmName = candidate;
-        dlData = dlRes;
-        metaData = metaRes;
+        dlData = dlRes.data;
+        metaData = metaRes.data;
+        delete syncErrors.npm;
         break;
+      }
+      if (dlRes.error || metaRes.error) {
+        syncErrors.npm = dlRes.error || metaRes.error;
       }
     }
 
@@ -2566,6 +2594,448 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
     }
   }
 
+  // 11b. Elixir (Hex.pm)
+  const hexName = pkg.channels.hex?.trim();
+  if (ecosystem === 'elixir' && hexName) {
+    const hexData = await fetchJsonDiagnostic<{
+      name?: string;
+      latest_version?: string;
+      latest_stable_version?: string;
+      downloads?: { all?: number; week?: number; day?: number };
+      meta?: {
+        description?: string;
+        licenses?: string[];
+        links?: Record<string, string>;
+      };
+      releases?: Array<{ version?: string; inserted_at?: string; url?: string }>;
+    }>(`https://hex.pm/api/packages/${encodeURIComponent(hexName)}`, 7500);
+
+    if (hexData.data) {
+      const d = hexData.data;
+      if (d.meta?.description) description = d.meta.description;
+      if (d.meta?.licenses?.length && !license) license = d.meta.licenses[0];
+      const links = d.meta?.links || {};
+      const ghOrGl = links.GitHub || links.github || links.GitLab || links.gitlab || links.Repository;
+      if (ghOrGl && !repository) repository = ghOrGl;
+      if (!homepage) homepage = links.Homepage || links.Website || `https://hex.pm/packages/${hexName}`;
+      if (d.latest_stable_version || d.latest_version) {
+        latestVersion = d.latest_stable_version || d.latest_version || latestVersion;
+      }
+      if (typeof d.downloads?.all === 'number') {
+        lifetimeDownloads = d.downloads.all;
+      }
+      if (typeof d.downloads?.day === 'number' && d.downloads.day > 0) {
+        const today = new Date().toISOString().slice(0, 10);
+        const prev = incomingDays.get(today) ?? {};
+        incomingDays.set(today, { ...prev, hex: d.downloads.day });
+      }
+      for (const rel of (d.releases ?? []).slice(0, 8)) {
+        if (!rel.version || !rel.inserted_at) continue;
+        const key = `hex:${rel.version}`;
+        if (!existingReleaseKeys.has(key)) {
+          existingReleaseKeys.add(key);
+          newReleases.push({
+            id: `${pkg.id}-hex-${rel.version}`,
+            version: rel.version,
+            date: rel.inserted_at.slice(0, 10),
+            channel: 'hex',
+            tag: rel.version === latestVersion ? 'latest' : undefined,
+          });
+        }
+      }
+      syncStatus.hex = d.downloads?.all
+        ? `Synced (${d.downloads.all.toLocaleString()} lifetime)`
+        : `Synced (v${latestVersion})`;
+    } else if (hexData.error) {
+      syncErrors.hex = hexData.error;
+      syncStatus.hex = 'Cached / Manual';
+    }
+  }
+
+  // 11c. Linux Packages (AUR, Flathub, Snap, APT, RPM)
+  if (ecosystem === 'linux') {
+    const aurName = pkg.channels.aur?.trim();
+    if (aurName) {
+      const aurRes = await fetchJsonDiagnostic<{
+        results?: Array<{
+          Name?: string;
+          Version?: string;
+          Description?: string;
+          URL?: string;
+          NumVotes?: number;
+          Popularity?: number;
+          LastModified?: number;
+        }>;
+      }>(`https://aur.archlinux.org/rpc/v5/info?arg[]=${encodeURIComponent(aurName)}`, 7500);
+      const item = aurRes.data?.results?.[0];
+      if (item) {
+        if (item.Description) description = item.Description;
+        if (item.URL && !homepage) homepage = item.URL;
+        if (item.Version) latestVersion = item.Version;
+        if (typeof item.NumVotes === 'number') {
+          lifetimeDownloads = lifetimeDownloads ?? item.NumVotes;
+        }
+        if (item.LastModified) {
+          const dStr = new Date(item.LastModified * 1000).toISOString().slice(0, 10);
+          const key = `aur:${latestVersion}`;
+          if (!existingReleaseKeys.has(key)) {
+            existingReleaseKeys.add(key);
+            newReleases.push({
+              id: `${pkg.id}-aur-${latestVersion}`,
+              version: latestVersion,
+              date: dStr,
+              channel: 'aur',
+              tag: 'latest',
+            });
+          }
+        }
+        syncStatus.aur = `Synced (${item.NumVotes ?? 0} votes)`;
+      } else if (aurRes.error) {
+        syncErrors.aur = aurRes.error;
+      }
+    }
+
+    const flathubId = pkg.channels.flathub?.trim();
+    if (flathubId) {
+      const [metaRes, statsRes] = await Promise.all([
+        fetchJsonDiagnostic<{
+          summary?: string;
+          urls?: { homepage?: string; vcs_browser?: string };
+          releases?: Array<{ version?: string; timestamp?: number }>;
+        }>(`https://flathub.org/api/v2/appstream/${encodeURIComponent(flathubId)}`, 7500),
+        fetchJsonDiagnostic<{
+          installs_total?: number;
+          installs_last_month?: number;
+          installs_per_day?: Record<string, number>;
+        }>(`https://flathub.org/api/v2/stats/${encodeURIComponent(flathubId)}`, 7500),
+      ]);
+      if (metaRes.data) {
+        if (metaRes.data.summary) description = metaRes.data.summary;
+        if (metaRes.data.urls?.homepage && !homepage) homepage = metaRes.data.urls.homepage;
+        if (metaRes.data.urls?.vcs_browser && !repository) repository = metaRes.data.urls.vcs_browser;
+        const rel = metaRes.data.releases?.[0];
+        if (rel?.version) latestVersion = rel.version;
+        if (rel?.version && rel.timestamp) {
+          const dStr = new Date(rel.timestamp * 1000).toISOString().slice(0, 10);
+          const key = `flathub:${rel.version}`;
+          if (!existingReleaseKeys.has(key)) {
+            existingReleaseKeys.add(key);
+            newReleases.push({
+              id: `${pkg.id}-flathub-${rel.version}`,
+              version: rel.version,
+              date: dStr,
+              channel: 'flathub',
+              tag: 'latest',
+            });
+          }
+        }
+      }
+      if (statsRes.data) {
+        if (typeof statsRes.data.installs_total === 'number') {
+          lifetimeDownloads = statsRes.data.installs_total;
+        }
+        if (statsRes.data.installs_per_day) {
+          for (const [day, count] of Object.entries(statsRes.data.installs_per_day)) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+            const prev = incomingDays.get(day) ?? {};
+            incomingDays.set(day, { ...prev, flathub: count });
+          }
+        }
+        syncStatus.flathub = `Synced (${(statsRes.data.installs_total ?? 0).toLocaleString()} installs)`;
+      } else if (metaRes.error || statsRes.error) {
+        syncErrors.flathub = metaRes.error || statsRes.error;
+      }
+    }
+
+    const snapName = pkg.channels.snap?.trim();
+    if (snapName) {
+      const snapRes = await fetchJsonDiagnostic<{
+        snap?: { summary?: string; website?: string; license?: string };
+        'channel-map'?: Array<{ version?: string; 'released-at'?: string }>;
+      }>(`https://api.snapcraft.io/v2/snaps/info/${encodeURIComponent(snapName)}`, 7500);
+      if (snapRes.data?.snap) {
+        if (snapRes.data.snap.summary) description = snapRes.data.snap.summary;
+        if (snapRes.data.snap.website && !homepage) homepage = snapRes.data.snap.website;
+        if (snapRes.data.snap.license && !license) license = snapRes.data.snap.license;
+        const ch0 = snapRes.data['channel-map']?.[0];
+        if (ch0?.version) latestVersion = ch0.version;
+        if (ch0?.version && ch0['released-at']) {
+          const key = `snap:${ch0.version}`;
+          if (!existingReleaseKeys.has(key)) {
+            existingReleaseKeys.add(key);
+            newReleases.push({
+              id: `${pkg.id}-snap-${ch0.version}`,
+              version: ch0.version,
+              date: ch0['released-at'].slice(0, 10),
+              channel: 'snap',
+              tag: 'latest',
+            });
+          }
+        }
+        syncStatus.snap = `Synced (v${latestVersion})`;
+      } else if (snapRes.error) {
+        syncErrors.snap = snapRes.error;
+      }
+    }
+
+    const aptName = pkg.channels.apt?.trim();
+    if (aptName) {
+      const aptRes = await fetchJsonDiagnostic<{
+        versions?: Array<{ version?: string; suites?: string[] }>;
+      }>(`https://sources.debian.org/api/src/${encodeURIComponent(aptName)}/`, 7500);
+      const latestApt = aptRes.data?.versions?.[0];
+      if (latestApt?.version) {
+        latestVersion = latestApt.version;
+        syncStatus.apt = `Synced (Debian ${latestApt.suites?.[0] ?? 'stable'})`;
+      } else if (aptRes.error) {
+        syncErrors.apt = aptRes.error;
+      }
+    }
+
+    const rpmName = pkg.channels.rpm?.trim();
+    if (rpmName) {
+      const rpmRes = await fetchJsonDiagnostic<{
+        description?: string;
+        full_url?: string;
+        date_modified?: string;
+      }>(`https://src.fedoraproject.org/api/0/${encodeURIComponent(rpmName)}`, 7500);
+      if (rpmRes.data) {
+        if (rpmRes.data.description) description = rpmRes.data.description;
+        if (rpmRes.data.full_url && !homepage) homepage = rpmRes.data.full_url;
+        syncStatus.rpm = 'Synced (Fedora)';
+      } else if (rpmRes.error) {
+        syncErrors.rpm = rpmRes.error;
+      }
+    }
+  }
+
+  // 11d. Unified GitHub & GitLab Packages
+  if (ecosystem === 'packages') {
+    const ghPkgSpec = pkg.channels.github?.trim();
+    if (ghPkgSpec) {
+      const parts = ghPkgSpec.split('/').filter(Boolean);
+      const owner = parts[0];
+      const pkgType = parts.length >= 3 ? parts[1] : 'container';
+      const pkgSlug = parts.length >= 3 ? parts.slice(2).join('/') : (parts[1] ?? pkg.name);
+      if (owner && pkgSlug) {
+        const userUrl = `https://api.github.com/users/${encodeURIComponent(owner)}/packages/${encodeURIComponent(pkgType)}/${encodeURIComponent(pkgSlug)}`;
+        const orgUrl = `https://api.github.com/orgs/${encodeURIComponent(owner)}/packages/${encodeURIComponent(pkgType)}/${encodeURIComponent(pkgSlug)}`;
+        let ghPkgRes = await fetchJsonDiagnostic<{
+          html_url?: string;
+          version_count?: number;
+          updated_at?: string;
+          repository?: { html_url?: string; description?: string };
+        }>(userUrl, 7000);
+        if (!ghPkgRes.data) {
+          ghPkgRes = await fetchJsonDiagnostic(orgUrl, 7000);
+        }
+        if (ghPkgRes.data) {
+          if (ghPkgRes.data.html_url && !homepage) homepage = ghPkgRes.data.html_url;
+          if (ghPkgRes.data.repository?.html_url && !repository) {
+            repository = ghPkgRes.data.repository.html_url;
+          }
+          if (ghPkgRes.data.repository?.description) {
+            description = ghPkgRes.data.repository.description;
+          }
+          syncStatus.github = `Synced (${ghPkgRes.data.version_count ?? 0} versions)`;
+        } else if (ghPkgRes.error) {
+          syncErrors.github = ghPkgRes.error;
+        }
+      }
+    }
+
+    const glPkgSpec = pkg.channels.gitlab?.trim();
+    if (glPkgSpec) {
+      const [projectPath, explicitPkg] = glPkgSpec.split('#');
+      const targetPkgName = (explicitPkg || pkg.name).trim();
+      const glUrl = `https://gitlab.com/api/v4/projects/${encodeURIComponent(projectPath)}/packages?package_name=${encodeURIComponent(targetPkgName)}&per_page=8&sort=desc`;
+      const glRes = await fetchJsonDiagnostic<
+        Array<{
+          id?: number;
+          name?: string;
+          version?: string;
+          package_type?: string;
+          created_at?: string;
+          _links?: { web_path?: string };
+        }>
+      >(glUrl, 7500);
+      if (glRes.data && glRes.data.length > 0) {
+        const latestGl = glRes.data[0];
+        if (latestGl.version) latestVersion = latestGl.version;
+        if (latestGl._links?.web_path && !homepage) {
+          homepage = `https://gitlab.com${latestGl._links.web_path}`;
+        }
+        for (const item of glRes.data) {
+          if (!item.version || !item.created_at) continue;
+          const key = `gitlab:${item.version}`;
+          if (!existingReleaseKeys.has(key)) {
+            existingReleaseKeys.add(key);
+            newReleases.push({
+              id: `${pkg.id}-gl-${item.version}`,
+              version: item.version,
+              date: item.created_at.slice(0, 10),
+              channel: 'gitlab',
+              tag: item.version === latestVersion ? 'latest' : undefined,
+            });
+          }
+        }
+        syncStatus.gitlab = `Synced (${latestGl.package_type ?? 'package'})`;
+      } else if (glRes.error) {
+        syncErrors.gitlab = glRes.error;
+      }
+    }
+  }
+
+  // 11e. Docker Hub Repository & Tags
+  const dockerSlug = pkg.channels.dockerhub?.trim();
+  if (ecosystem === 'docker' && dockerSlug) {
+    const normalizedDocker = dockerSlug.includes('/') ? dockerSlug : `library/${dockerSlug}`;
+    const [ns, repo] = normalizedDocker.split('/');
+    if (ns && repo) {
+      const [repoRes, tagsRes] = await Promise.all([
+        fetchJsonDiagnostic<{
+          description?: string;
+          pull_count?: number;
+          star_count?: number;
+          last_updated?: string;
+        }>(`https://hub.docker.com/v2/repositories/${encodeURIComponent(ns)}/${encodeURIComponent(repo)}/`, 7500),
+        fetchJsonDiagnostic<{
+          results?: Array<{ name?: string; last_updated?: string; full_size?: number }>;
+        }>(`https://hub.docker.com/v2/repositories/${encodeURIComponent(ns)}/${encodeURIComponent(repo)}/tags/?page_size=8`, 7500),
+      ]);
+
+      if (repoRes.data) {
+        if (repoRes.data.description) description = repoRes.data.description;
+        if (typeof repoRes.data.pull_count === 'number') {
+          lifetimeDownloads = repoRes.data.pull_count;
+        }
+        if (!homepage) homepage = `https://hub.docker.com/r/${ns}/${repo}`;
+        syncStatus.dockerhub = `Synced (${(repoRes.data.pull_count ?? 0).toLocaleString()} pulls)`;
+      } else if (repoRes.error) {
+        syncErrors.dockerhub = repoRes.error;
+      }
+
+      if (tagsRes.data?.results?.length) {
+        const nonLatest = tagsRes.data.results.find((t) => t.name && t.name !== 'latest') ?? tagsRes.data.results[0];
+        if (nonLatest?.name) latestVersion = nonLatest.name;
+        for (const tag of tagsRes.data.results) {
+          if (!tag.name || !tag.last_updated) continue;
+          const key = `dockerhub:${tag.name}`;
+          if (!existingReleaseKeys.has(key)) {
+            existingReleaseKeys.add(key);
+            newReleases.push({
+              id: `${pkg.id}-dh-${tag.name}`,
+              version: tag.name,
+              date: tag.last_updated.slice(0, 10),
+              channel: 'dockerhub',
+              tag: tag.name === latestVersion ? 'latest' : undefined,
+              sizeKb: tag.full_size ? Math.max(1, Math.round(tag.full_size / 1024)) : undefined,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 11f. VS Code Marketplace & Open VSX
+  if (ecosystem === 'vscode') {
+    const vscExt = pkg.channels.vscode?.trim();
+    if (vscExt) {
+      const vscRes = await postJsonWithFallback<{
+        results?: Array<{
+          extensions?: Array<{
+            displayName?: string;
+            shortDescription?: string;
+            versions?: Array<{ version?: string; lastUpdated?: string }>;
+            statistics?: Array<{ statisticName?: string; value?: number }>;
+          }>;
+        }>;
+      }>(
+        'https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery?api-version=7.1-preview.1',
+        {
+          filters: [{ criteria: [{ filterType: 7, value: vscExt }] }],
+          flags: 0x192,
+        },
+        7500
+      );
+      const ext = vscRes?.results?.[0]?.extensions?.[0];
+      if (ext) {
+        if (ext.shortDescription) description = ext.shortDescription;
+        const ver0 = ext.versions?.[0];
+        if (ver0?.version) latestVersion = ver0.version;
+        const installs = ext.statistics?.find((s) => s.statisticName === 'install')?.value;
+        if (typeof installs === 'number') {
+          lifetimeDownloads = installs;
+        }
+        if (!homepage) {
+          homepage = `https://marketplace.visualstudio.com/items?itemName=${encodeURIComponent(vscExt)}`;
+        }
+        if (ver0?.version && ver0.lastUpdated) {
+          const key = `vscode:${ver0.version}`;
+          if (!existingReleaseKeys.has(key)) {
+            existingReleaseKeys.add(key);
+            newReleases.push({
+              id: `${pkg.id}-vsc-${ver0.version}`,
+              version: ver0.version,
+              date: ver0.lastUpdated.slice(0, 10),
+              channel: 'vscode',
+              tag: 'latest',
+            });
+          }
+        }
+        syncStatus.vscode = installs
+          ? `Synced (${Math.round(installs).toLocaleString()} installs)`
+          : `Synced (v${latestVersion})`;
+      } else {
+        syncStatus.vscode = 'Cached / Manual';
+      }
+    }
+
+    const openVsxExt = pkg.channels.openvsx?.trim();
+    if (openVsxExt) {
+      const sep = openVsxExt.includes('/') ? '/' : '.';
+      const [pub, name] = openVsxExt.split(sep);
+      if (pub && name) {
+        const ovxRes = await fetchJsonDiagnostic<{
+          version?: string;
+          description?: string;
+          downloadCount?: number;
+          timestamp?: string;
+          license?: string;
+          homepage?: string;
+          repository?: string;
+        }>(`https://open-vsx.org/api/${encodeURIComponent(pub)}/${encodeURIComponent(name)}`, 7500);
+        if (ovxRes.data) {
+          const d = ovxRes.data;
+          if (d.description && !description) description = d.description;
+          if (d.version) latestVersion = d.version;
+          if (d.license && !license) license = d.license;
+          if (d.homepage && !homepage) homepage = d.homepage;
+          if (d.repository && !repository) repository = d.repository;
+          if (typeof d.downloadCount === 'number') {
+            lifetimeDownloads = lifetimeDownloads ?? d.downloadCount;
+          }
+          if (d.version && d.timestamp) {
+            const key = `openvsx:${d.version}`;
+            if (!existingReleaseKeys.has(key)) {
+              existingReleaseKeys.add(key);
+              newReleases.push({
+                id: `${pkg.id}-ovx-${d.version}`,
+                version: d.version,
+                date: d.timestamp.slice(0, 10),
+                channel: 'openvsx',
+                tag: 'latest',
+              });
+            }
+          }
+          syncStatus.openvsx = `Synced (${(d.downloadCount ?? 0).toLocaleString()} downloads)`;
+        } else if (ovxRes.error) {
+          syncErrors.openvsx = ovxRes.error;
+        }
+      }
+    }
+  }
+
   // 12. GitHub / GitLab Repository Health & Release Changelogs
   if (repository) {
     const ghMatch = repository.match(/github\.com\/([^/]+\/[^/#?]+)/i);
@@ -2761,6 +3231,7 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
     lastSyncedAt: new Date().toISOString(),
     syncSource: 'live',
     syncStatus,
+    ...(Object.keys(syncErrors).length > 0 ? { syncErrors } : {}),
   });
 }
 
