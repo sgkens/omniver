@@ -58,10 +58,16 @@ NODE_ENV=production npm start
 
 (`npm start` runs `node server.ts` natively on Node `>= 22`.)
 
-Or via Docker Compose (persists SQLite to `./data/pkgpulse.db` by default):
+Or pull/run via Docker Compose (`sgkens/pkgpulse:latest`, persisting SQLite to `./data/pkgpulse.db` by default):
 
 ```bash
 docker compose up -d --build
+```
+
+Or deploy to Kubernetes via Kustomize:
+
+```bash
+kubectl apply -k k8s/
 ```
 
 ### 4. Static Build (GitHub Pages / GitLab Pages / Cloudflare Pages)
@@ -72,11 +78,21 @@ VITE_BASE="/<repo-name>/" npm run build
 
 Deploy the generated `dist/` folder to GitHub Pages, GitLab Pages, or static Cloudflare Pages (with `VITE_BASE=/`). When no `server.ts` backend is present, PkgPulse automatically runs in **offline-first browser IndexedDB** mode seeded by `public/snapshot.json` and routes CORS-restricted lookups through public relay fallbacks.
 
-### 5. Headless Snapshot Refresh (CI / Cron)
+### 5. Headless Snapshot / Database Refresh (CI / Cron)
 
 ```bash
+# Static snapshot.json refresh
 node scripts/update-snapshot.mjs
+
+# Direct SQLite / Turso / PostgreSQL refresh
+node scripts/update-snapshot.mjs --db
 ```
+
+### 6. CI & DockerHub Release (`.github/workflows/ci.yml`)
+
+- Runs `npm run lint`, `npm run typecheck:server`, `npm test`, and `npm run build` on PRs and pushes.
+- Builds multi-arch (`linux/amd64`, `linux/arm64`) images and pushes to **`sgkens/pkgpulse`** on `main` and version tags (`v*.*.*`) when the `DOCKER_API_KEY` repository secret is configured.
+- Publishes a GitHub Release with the `dist` archive on version tags (`v*.*.*`).
 
 Refreshes telemetry in `public/snapshot.json` with zero external runtime dependencies.
 

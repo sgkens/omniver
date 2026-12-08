@@ -21,7 +21,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: pkgpulse
-          image: pkgpulse:latest
+          image: sgkens/pkgpulse:latest
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

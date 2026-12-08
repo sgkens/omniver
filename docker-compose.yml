@@ -1,5 +1,6 @@
 services:
   pkgpulse:
+    image: sgkens/pkgpulse:latest
     build: .
     ports:
       - "3000:3000"
