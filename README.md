@@ -1,6 +1,17 @@
-# PkgPulse
+<div align="center">
+  <img src="https://bucket.s3.silvercottage.dev/logos/pkgpulse/dist/svg/pkgpulse-original.svg" alt="PkgPulse Logo" width="96" height="96" />
+  <h1>PkgPulse</h1>
+  <p><strong>Multi-ecosystem package telemetry, release tracking, security advisory auditing, and multi-year analytics dashboard.</strong></p>
 
-**Multi-ecosystem package telemetry, release tracking, security advisory auditing, and multi-year analytics dashboard.**
+  <p>
+    <a href="https://github.com/sgkens/pkgpulse/blob/main/LICENSE"><img src="https://img.shields.io/github/license/sgkens/pkgpulse?style=flat-square" alt="License" /></a>
+    <a href="https://github.com/sgkens/pkgpulse/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/sgkens/pkgpulse/ci.yml?branch=main&style=flat-square&label=build" alt="Build Status" /></a>
+    <a href="https://github.com/sgkens/pkgpulse/releases"><img src="https://img.shields.io/github/v/release/sgkens/pkgpulse?style=flat-square" alt="GitHub Release" /></a>
+    <a href="https://github.com/sgkens/pkgpulse/tags"><img src="https://img.shields.io/github/v/tag/sgkens/pkgpulse?style=flat-square" alt="GitHub Tags" /></a>
+    <a href="https://hub.docker.com/r/sgkens/pkgpulse"><img src="https://img.shields.io/docker/v/sgkens/pkgpulse?sort=semver&style=flat-square&label=docker" alt="Docker Version" /></a>
+    <a href="https://hub.docker.com/r/sgkens/pkgpulse"><img src="https://img.shields.io/docker/pulls/sgkens/pkgpulse?style=flat-square" alt="Docker Pulls" /></a>
+  </p>
+</div>
 
 PkgPulse tracks download volume, CDN hits, version adoption, repository health, security advisories, and release history across **8 package ecosystems** — running either as a **full-stack self-hosted app** (`server.ts` + SQLite / Turso / PostgreSQL) or as a **zero-backend static PWA** on GitHub Pages / GitLab Pages backed by browser IndexedDB.
 
