@@ -241,6 +241,20 @@ const SCHEMA_STATEMENTS = [
     npm_backfilled_to TEXT,
     last_archived_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS alert_log (
+    alert_key TEXT PRIMARY KEY,
+    package_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    delivered_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_alert_log_delivered ON alert_log (delivered_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS users (
+    username TEXT PRIMARY KEY,
+    role TEXT NOT NULL DEFAULT 'editor',
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
 ];
 
 let executor: DbExecutor | null = null;
@@ -1292,4 +1306,115 @@ export async function estimateStorageBreakdownFromDb(): Promise<StorageBreakdown
     archivedDailyRows,
     archivedMonthlyRows,
   };
+}
+
+export type AlertLogRow = {
+  alert_key: string;
+  package_id: string;
+  kind: string;
+  summary: string;
+  delivered_at: string;
+};
+
+export async function filterUndeliveredAlertKeysInDb(keys: string[]): Promise<Set<string>> {
+  await ensureInitialized();
+  if (!executor || keys.length === 0) return new Set(keys);
+  const existing = new Set<string>();
+  for (let i = 0; i < keys.length; i += 200) {
+    const slice = keys.slice(i, i + 200);
+    const placeholders = slice.map(() => '?').join(', ');
+    const rows = await executor.query<{ alert_key: string }>(
+      `SELECT alert_key FROM alert_log WHERE alert_key IN (${placeholders})`,
+      slice
+    );
+    for (const r of rows) existing.add(r.alert_key);
+  }
+  return new Set(keys.filter((k) => !existing.has(k)));
+}
+
+export async function recordDeliveredAlertsInDb(
+  alerts: Array<{ key: string; packageId: string; kind: string; summary: string }>
+): Promise<void> {
+  await ensureInitialized();
+  if (!executor || alerts.length === 0) return;
+  const now = new Date().toISOString();
+  await executor.transaction(async (tx) => {
+    for (const a of alerts) {
+      await tx.execute(
+        `INSERT INTO alert_log (alert_key, package_id, kind, summary, delivered_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(alert_key) DO NOTHING`,
+        [a.key, a.packageId, a.kind, a.summary, now]
+      );
+    }
+  });
+}
+
+export async function listRecentAlertsFromDb(limit = 50): Promise<AlertLogRow[]> {
+  await ensureInitialized();
+  if (!executor) return [];
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+  return executor.query<AlertLogRow>(
+    'SELECT alert_key, package_id, kind, summary, delivered_at FROM alert_log ORDER BY delivered_at DESC LIMIT ?',
+    [safeLimit]
+  );
+}
+
+export type DbUserRow = {
+  username: string;
+  role: 'admin' | 'editor' | 'viewer';
+  password_hash: string;
+  created_at: string;
+};
+
+export async function countUsersInDb(): Promise<number> {
+  await ensureInitialized();
+  if (!executor) return 0;
+  const rows = await executor.query<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users');
+  return Number(rows[0]?.cnt ?? 0);
+}
+
+export async function getUserByUsernameFromDb(username: string): Promise<DbUserRow | null> {
+  await ensureInitialized();
+  if (!executor) return null;
+  const rows = await executor.query<DbUserRow>(
+    'SELECT username, role, password_hash, created_at FROM users WHERE username = ?',
+    [username.trim().toLowerCase()]
+  );
+  return rows[0] ?? null;
+}
+
+export async function createUserInDb(
+  username: string,
+  role: 'admin' | 'editor' | 'viewer',
+  passwordHash: string
+): Promise<void> {
+  await ensureInitialized();
+  if (!executor) throw new Error('Server database unavailable');
+  const cleanUser = username.trim().toLowerCase();
+  if (!/^[a-z0-9._-]{2,48}$/.test(cleanUser)) {
+    throw new Error('Invalid username (2-48 chars: a-z, 0-9, ., _, -)');
+  }
+  await executor.execute(
+    `INSERT INTO users (username, role, password_hash, created_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(username) DO UPDATE SET
+       role = excluded.role,
+       password_hash = excluded.password_hash`,
+    [cleanUser, role, passwordHash, new Date().toISOString()]
+  );
+}
+
+export async function listUsersFromDb(): Promise<Array<Omit<DbUserRow, 'password_hash'>>> {
+  await ensureInitialized();
+  if (!executor) return [];
+  return executor.query<Omit<DbUserRow, 'password_hash'>>(
+    'SELECT username, role, created_at FROM users ORDER BY created_at ASC'
+  );
+}
+
+export async function deleteUserInDb(username: string): Promise<void> {
+  await ensureInitialized();
+  if (!executor) throw new Error('Server database unavailable');
+  await executor.execute('DELETE FROM users WHERE username = ?', [username.trim().toLowerCase()]);
 }

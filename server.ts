@@ -1,8 +1,29 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { createServer as createViteServer } from 'vite';
+import {
+  authorizeWriteRequest,
+  buildClearSessionCookie,
+  buildSessionCookie,
+  countUsersInDb,
+  createUserInDb,
+  deleteUserInDb,
+  getSessionFromRequest,
+  getUserByUsernameFromDb,
+  hashPassword,
+  isMultiUserAuthEnabled,
+  listUsersFromDb,
+  signSessionToken,
+  verifyPassword,
+} from './server/auth.ts';
+import { dispatchPendingAlerts, listRecentAlertsFromDb } from './server/alerts.ts';
+import {
+  getSchedulerStatus,
+  initScheduler,
+  updateSchedulerInterval,
+} from './server/scheduler.ts';
 import {
   clearAllArchiveInDb,
   countPackagesInDb,
@@ -57,6 +78,15 @@ const ALLOWED_PROXY_HOSTS = new Set<string>([
   'api.nuget.org',
   'community.chocolatey.org',
   'www.powershellgallery.com',
+  'hex.pm',
+  'aur.archlinux.org',
+  'flathub.org',
+  'api.snapcraft.io',
+  'sources.debian.org',
+  'src.fedoraproject.org',
+  'hub.docker.com',
+  'marketplace.visualstudio.com',
+  'open-vsx.org',
   'api.github.com',
   'gitlab.com',
   'api.osv.dev',
@@ -143,24 +173,158 @@ async function forwardUpstreamRequest(
   }
 }
 
-async function startServer(): Promise<void> {
+export async function createApp(options: { attachFrontend?: boolean } = {}): Promise<express.Express> {
   await initDatabase();
 
   const app = express();
-  const port = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
+  const attachFrontend = options.attachFrontend ?? true;
 
   app.use('/api/proxy', express.json({ limit: '128kb' }));
   app.use('/api/storage', express.json({ limit: '16mb' }));
   app.use('/api/sync', express.json({ limit: '256kb' }));
+  app.use('/api/auth', express.json({ limit: '64kb' }));
+  app.use('/api/alerts', express.json({ limit: '64kb' }));
 
-  const requireWriteAccess: express.RequestHandler = (req, res, next) => {
-    if (!verifyWriteToken(req.headers.authorization)) {
-      res.status(401).json({ error: 'Write token required for server database updates.' });
+  const requireWriteAccess: express.RequestHandler = async (req, res, next) => {
+    const auth = await authorizeWriteRequest(req.headers.authorization, req.headers.cookie);
+    if (!auth.ok) {
+      res.status(auth.session ? 403 : 401).json({ error: auth.reason || 'Unauthorized.' });
       return;
     }
     next();
   };
+
+  const requireAdminAccess: express.RequestHandler = async (req, res, next) => {
+    const authEnabled = await isMultiUserAuthEnabled();
+    if (!authEnabled) {
+      if (!verifyWriteToken(req.headers.authorization)) {
+        res.status(401).json({ error: 'Write token required.' });
+        return;
+      }
+      next();
+      return;
+    }
+    const session = getSessionFromRequest(req.headers.cookie);
+    if (!session) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (session.role !== 'admin') {
+      res.status(403).json({ error: 'Admin role required.' });
+      return;
+    }
+    next();
+  };
+
+  app.get('/api/auth/session', async (req, res) => {
+    const authEnabled = await isMultiUserAuthEnabled();
+    const userCount = await countUsersInDb();
+    const session = getSessionFromRequest(req.headers.cookie);
+    res.json({
+      authEnabled,
+      needsSetup: userCount === 0,
+      authenticated: Boolean(session),
+      username: session?.username,
+      role: session?.role,
+    });
+  });
+
+  app.post('/api/auth/setup', async (req, res) => {
+    const count = await countUsersInDb();
+    if (count > 0) {
+      res.status(409).json({ error: 'Initial admin user already exists.' });
+      return;
+    }
+    const body = (req.body || {}) as { username?: string; password?: string };
+    const username = (body.username || '').trim().toLowerCase();
+    const password = body.password || '';
+    if (password.length < 8) {
+      res.status(400).json({ error: 'Password must be at least 8 characters.' });
+      return;
+    }
+    try {
+      await createUserInDb(username, 'admin', hashPassword(password));
+      const token = signSessionToken(username, 'admin');
+      res.setHeader('Set-Cookie', buildSessionCookie(token));
+      res.json({ ok: true, username, role: 'admin' });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Setup failed.' });
+    }
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const body = (req.body || {}) as { username?: string; password?: string };
+    const username = (body.username || '').trim().toLowerCase();
+    const password = body.password || '';
+    const user = await getUserByUsernameFromDb(username);
+    if (!user || !verifyPassword(password, user.password_hash)) {
+      res.status(401).json({ error: 'Invalid username or password.' });
+      return;
+    }
+    const token = signSessionToken(user.username, user.role);
+    res.setHeader('Set-Cookie', buildSessionCookie(token));
+    res.json({ ok: true, username: user.username, role: user.role });
+  });
+
+  app.post('/api/auth/logout', (_req, res) => {
+    res.setHeader('Set-Cookie', buildClearSessionCookie());
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/users', requireAdminAccess, async (_req, res) => {
+    const users = await listUsersFromDb();
+    res.json({ users });
+  });
+
+  app.post('/api/auth/users', requireAdminAccess, async (req, res) => {
+    const body = (req.body || {}) as { username?: string; password?: string; role?: string };
+    const username = (body.username || '').trim().toLowerCase();
+    const password = body.password || '';
+    const role = body.role === 'admin' || body.role === 'viewer' ? body.role : 'editor';
+    if (password.length < 8) {
+      res.status(400).json({ error: 'Password must be at least 8 characters.' });
+      return;
+    }
+    try {
+      await createUserInDb(username, role, hashPassword(password));
+      res.json({ ok: true, username, role });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid user.' });
+    }
+  });
+
+  app.delete('/api/auth/users/:username', requireAdminAccess, async (req, res) => {
+    const target = decodeURIComponent(req.params.username || '').trim().toLowerCase();
+    if (!target) {
+      res.status(400).json({ error: 'Username required.' });
+      return;
+    }
+    await deleteUserInDb(target);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/alerts/recent', async (_req, res) => {
+    const alerts = await listRecentAlertsFromDb(50);
+    res.json({ alerts });
+  });
+
+  app.post('/api/alerts/test', requireWriteAccess, async (req, res) => {
+    const body = (req.body || {}) as { webhookUrl?: string };
+    const pkgs = await loadPackagesFromDb();
+    const result = await dispatchPendingAlerts(pkgs, body.webhookUrl);
+    res.json({ ok: true, ...result });
+  });
+
+  app.get('/api/sync/schedule', (_req, res) => {
+    res.json(getSchedulerStatus());
+  });
+
+  app.post('/api/sync/schedule', requireWriteAccess, (req, res) => {
+    const body = (req.body || {}) as { intervalHours?: number };
+    const status = updateSchedulerInterval(Number(body.intervalHours ?? 0));
+    res.json(status);
+  });
 
   app.get('/api/storage/health', async (_req, res) => {
     const health = await getStorageHealth();
@@ -595,31 +759,46 @@ async function startServer(): Promise<void> {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
-  if (!isProd) {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      const indexFile = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
-      } else {
-        res.status(404).send('Build output not found.');
-      }
-    });
+  if (attachFrontend) {
+    if (!isProd) {
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(__dirname, 'dist');
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        const indexFile = path.join(distDir, 'index.html');
+        if (fs.existsSync(indexFile)) {
+          res.sendFile(indexFile);
+        } else {
+          res.status(404).send('Build output not found.');
+        }
+      });
+    }
   }
+
+  return app;
+}
+
+async function startServer(): Promise<void> {
+  const port = Number(process.env.PORT) || 3000;
+  const app = await createApp({ attachFrontend: true });
+  await initScheduler();
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`PkgPulse server listening on http://0.0.0.0:${port}`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+const isEntrypoint =
+  Boolean(process.argv[1]) && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isEntrypoint) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

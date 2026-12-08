@@ -1,5 +1,6 @@
 import { syncPackageLive, runWithConcurrency } from '../src/lib/registries.ts';
 import type { PackageRecord } from '../src/lib/types.ts';
+import { dispatchPendingAlerts } from './alerts.ts';
 import {
   countPackagesInDb,
   loadPackagesForSyncFromDb,
@@ -119,6 +120,7 @@ export async function startServerSyncJob(options: ServerSyncOptions = {}): Promi
 
         if (updated.length > 0) {
           await upsertPackagesBatchInDb(updated, 50);
+          await dispatchPendingAlerts(updated).catch(() => {});
         }
 
         if (packageIds || batch.length < pageSize) break;
