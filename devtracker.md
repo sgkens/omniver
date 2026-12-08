@@ -72,18 +72,31 @@ Status legend: `[x]` Implemented & verified · `[~]` In progress · `[ ]` Planne
 4. **[x] PostgreSQL & Large-Dataset Indexing**
     - Add database indexes for `packages`, `history_daily`, and `history_monthly` queries and ensure batched/chunked transactions work cleanly across SQLite, Turso, and PostgreSQL.
 
+### Product & Engineering Maturity (5-Pillar Upgrade)
+
+1. **[x] Repo Pinned-Version Exposure & Outbound Webhook Alerts + Server Scheduler**
+    - Record `{ repoName, pinnedVersion, file }` (`usedIn`) from manifest imports to compare pinned vs. latest versions and flag CVE exposure in your repos.
+    - Add outbound webhook alerts (`server/alerts.ts`, deduplicated `alert_log`) for CVEs, deprecations, stale repos, and volume swings, plus a built-in server cron scheduler (`server/scheduler.ts`).
+
+2. **[x] Server-Side Search/Filter & `App.svelte` Modularization**
+    - Wire debounced server-side search, ecosystem, scope, and channel filtering when `serverPaginated` is active.
+    - Extract header/sidebar/sync-state orchestration out of `src/App.svelte`.
+
+3. **[x] Per-Channel Error Diagnostics & Upstream Resilience**
+    - Surface explicit per-channel error reasons (`Rate limited (429)`, `Timeout`, `HTTP 5xx`) in `syncErrors` / `syncStatus` instead of silent nulls.
+
+4. **[x] Optional Multi-User RBAC & Session Auth**
+    - Add optional `users` table + `admin` / `editor` / `viewer` roles, scrypt password hashing, and HMAC-signed `HttpOnly` session cookies (`server/auth.ts`) while preserving zero-config single-user mode.
+
+5. **[x] Expanded Automated Test Suite**
+    - Add unit & HTTP integration tests for `utils.ts`, `manifests.ts`, `server/alerts.ts`, `server/auth.ts`, and `server.ts` routes.
+
+- [x] **trackedpackes** - trackedpackes slide out menu when a package is clicked on needs feature expand full page and revert or close
+- [x] **polish and color** - registries table values in packages statistics needs colors assigned that most close matched the package registry
+- [x] **sidebar buttons to top bar** - we have 3 buttons in the sidebar i think these can be moved to the top navbar as icons only
+- [x] **Exlixar Packages** - Support for elixar packages if packages are a think with elixer
+- [x] **linux packages** - flatpack, snap, apt, rpm, arch all popurlar linux packages
+- [x] **lets support gitlab and & github packages aswell** - dig into this firgure out if we can built a unufied interface for gitlab & github packages.
+- [x] **app layout(width)** - change the app to a full width app allowing the content to take up the avaiable space, allowing large,medium,small screens down to 360 all varients from mobile to deskop to 1440, and 4k app must be polished in all varients as this app will be access via mobile
+
 ---
-
-Recommended Scope Boundary (Keep the Repo Lean)
-
-Updated /api/proxy detection to reject text/html SPA fallback responses so static hosts like Cloudflare Pages fall back cleanly to CORS relays, added Dockerfile, docker-compose.yml, and .dockerignore for single-command self-hosting with persistent storage, and recorded the two-target deployment scope boundary in README.md and architecture/HANDOFF.md.
-
-Draw a crisp line so the repo doesn't turn into a matrix of cloud adapters:
-Officially Support (2 targets):
-Self-Hosted Node / Container (server.ts): Local SQLite by default, optional TURSO_DATABASE_URL or DATABASE_URL (Postgres).
-Static SPA + PWA (dist/): IndexedDB + snapshot.json (GitHub/GitLab/Cloudflare static Pages).
-Explicit Non-Goal: Edge/serverless runtime adapters (Cloudflare Workers/D1, Vercel Edge, Netlify Functions).
-Two Tiny High-ROI Polish Items (Optional)
-If you want to button this up cleanly before moving to a CLI agent:
-Add the 3-line text/html check in tryLocalProxy (src/lib/registries.ts) so static Cloudflare Pages / Netlify SPAs cleanly fall back to the CORS relay when /api/proxy isn't present.
-Document this 2-target scope boundary (plus an optional Dockerfile / docker-compose.yml with a ./data volume) in architecture/HANDOFF.md so future work stays focused on product features instead of deployment sprawl.
