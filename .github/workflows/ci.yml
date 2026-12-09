@@ -30,7 +30,14 @@ jobs:
       - uses: ./.github/actions/setup
       - run: bun run lint
       - run: bun run typecheck:server
-      - run: bun test
+      - run: bun test --coverage --coverage-reporter=lcov
+      - name: Upload coverage to Codecov
+        if: secrets.CODECOV_TOKEN != ''
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage/lcov.info
+          fail_ci_if_error: false
 
   build:
     name: Build Static Bundle
