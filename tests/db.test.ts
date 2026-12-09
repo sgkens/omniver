@@ -11,6 +11,7 @@ process.env.ALLOW_EXTERNAL_SQLITE_PATH = '1';
 process.env.SQLITE_PATH = path.join(tmpDir, 'test.db');
 
 const db = await import('../server/db.ts');
+db.resetDatabaseForTests();
 
 function makePkg(index: number, ecosystem: PackageRecord['ecosystem'] = 'javascript'): PackageRecord {
   const dailySeries = Array.from({ length: 60 }, (_, dayIdx) => ({

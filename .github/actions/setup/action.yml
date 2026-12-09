@@ -1,20 +1,14 @@
-name: Set up Node & Dependencies
-description: Install the pinned Node.js runtime from .nvmrc and project dependencies.
+name: Set up Bun & Dependencies
+description: Install Bun and project dependencies from bun.lock.
 inputs:
   cache:
-    description: Cache npm downloads in validation jobs.
-    default: npm
+    description: Optional cache key suffix.
+    default: bun
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v4
+    - uses: oven-sh/setup-bun@v2
       with:
-        node-version-file: .nvmrc
-        cache: ${{ inputs.cache }}
+        bun-version: latest
     - shell: bash
-      run: |
-        if [ -f package-lock.json ]; then
-          npm ci --legacy-peer-deps --no-audit --no-fund
-        else
-          npm install --legacy-peer-deps --no-audit --no-fund
-        fi
+      run: bun install --frozen-lockfile

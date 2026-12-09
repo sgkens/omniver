@@ -13,13 +13,13 @@
   </p>
 </div>
 
-Running on Node.js 22 with built-in SQLite persistence (or optional Turso / PostgreSQL) and a server-side `/api/proxy` for CORS-restricted registries.
+Running on Bun with built-in SQLite persistence (or optional Turso / PostgreSQL) and a server-side `/api/proxy` for CORS-restricted registries.
 
 - **Image:** `sgkens/pkgpulse:latest` (`linux/amd64`, `linux/arm64`)
 - **Port:** `3000`
 - **Data Volume:** `/app/data` (SQLite database stored at `/app/data/pkgpulse.db` by default)
 - **Healthcheck:** `GET /api/storage/health`
-- **User:** Non-root `node` (`uid: 1000`, `gid: 1000`)
+- **User:** Non-root `bun` (`uid: 1000`, `gid: 1000`)
 
 ---
 
@@ -66,7 +66,7 @@ services:
     volumes:
       - ./data:/app/data
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/storage/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/api/storage/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3

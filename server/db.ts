@@ -353,6 +353,13 @@ export async function initDatabase(): Promise<void> {
   await ensureInitialized();
 }
 
+export function resetDatabaseForTests(): void {
+  executor = null;
+  initPromise = null;
+  activeDriver = 'unavailable';
+  initFailureReason = undefined;
+}
+
 export function isWriteProtected(): boolean {
   return Boolean((process.env.PKGPULSE_WRITE_TOKEN || '').trim());
 }
