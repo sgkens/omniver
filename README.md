@@ -6,6 +6,7 @@
   <p>
     <a href="https://github.com/sgkens/pkgpulse/blob/main/LICENSE"><img src="https://img.shields.io/github/license/sgkens/pkgpulse?style=flat-square" alt="License" /></a>
     <a href="https://github.com/sgkens/pkgpulse/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/sgkens/pkgpulse/ci.yml?branch=main&style=flat-square&label=build" alt="Build Status" /></a>
+    <a href="https://codecov.io/gh/sgkens/pkgpulse"><img src="https://img.shields.io/codecov/c/github/sgkens/pkgpulse?style=flat-square" alt="Codecov" /></a>
     <a href="https://github.com/sgkens/pkgpulse/releases"><img src="https://img.shields.io/github/v/release/sgkens/pkgpulse?style=flat-square" alt="GitHub Release" /></a>
     <a href="https://github.com/sgkens/pkgpulse/tags"><img src="https://img.shields.io/github/v/tag/sgkens/pkgpulse?style=flat-square" alt="GitHub Tags" /></a>
     <a href="https://hub.docker.com/r/sgkens/pkgpulse"><img src="https://img.shields.io/docker/v/sgkens/pkgpulse?sort=semver&style=flat-square&label=docker" alt="Docker Version" /></a>
@@ -102,6 +103,7 @@ node scripts/update-snapshot.mjs --db
 ### 6. CI & DockerHub Release (`.github/workflows/ci.yml`)
 
 - Runs `bun run lint`, `bun run typecheck:server`, `bun test`, and `bun run build` on PRs and pushes.
+- Publishes `coverage/lcov.info` to Codecov when the `CODECOV_TOKEN` repository secret is configured.
 - Builds multi-arch (`linux/amd64`, `linux/arm64`) images and pushes to **`sgkens/pkgpulse`** on `main` and version tags (`v*.*.*`) when the `DOCKER_API_KEY` repository secret is configured.
 - Publishes a GitHub Release with the `dist` archive on version tags (`v*.*.*`).
 

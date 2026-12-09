@@ -11,7 +11,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "bunx tsc --noEmit && bun scripts/check-svelte.mjs",
     "typecheck:server": "bunx tsc --noEmit --ignoreConfig --target ES2022 --module ESNext --moduleResolution bundler --types vite/client,node --allowImportingTsExtensions --skipLibCheck server.ts server/db.ts server/syncQueue.ts server/alerts.ts server/scheduler.ts server/auth.ts",
-    "test": "bun test"
+    "test": "bun test",
+    "test:coverage": "bun test --coverage --coverage-reporter=lcov"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
