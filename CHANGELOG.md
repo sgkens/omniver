@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- rivet:changelog:start -->
 
+### Added
+
+- Rebrand as Omniver and improve package tracking. ([0fa5e45](https://github.com/sgkens/pkgpulse/commit/0fa5e456cc023d65fb31444334946fe297c3a634) — @sgkens)
+- Add typeflow stats, themes, release markdown viewer, badge config & clean snapshot. ([879a618](https://github.com/sgkens/pkgpulse/commit/879a61881ee4ec89c03039362f0f3f6506a8e8ef) — @sgkens)
+
+### Fixed
+
+- Preserve release markdown, prevent FOUC flash, fix dark theme toggle & full-width exports. ([1ba724e](https://github.com/sgkens/pkgpulse/commit/1ba724efbe1f25e9cd96c96b55210a1958dd12c5) — @sgkens)
+
+<!-- rivet:changelog:end -->
+
+## [0.2.2-release]
+
+> 2026-12-11
+
 ### Changed
 
 - Add release-notes.md. ([c504a69](https://github.com/sgkens/pkgpulse/commit/c504a69b898e3ee2b14dc9d8695108ffde990582) — @sgkens)
@@ -18,8 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Set GH_REPO for GitHub Release step without checkout. ([4499d1c](https://github.com/sgkens/pkgpulse/commit/4499d1cc324e4b6535abcce410704cda58448926) — @sgkens)
-
-<!-- rivet:changelog:end -->
 
 ## [0.2.1-release]
 
