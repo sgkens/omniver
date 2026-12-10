@@ -50,4 +50,46 @@ describe('manifests parser & repo pinned usage', () => {
     assert.equal(record.usedIn?.length, 1);
     assert.equal(record.usedIn?.[0].pinnedVersion, '^11.0');
   });
+
+  it('parses Cargo.toml, pyproject.toml, requirements.txt, Gemfile, and .csproj', () => {
+    const cargo = parseManifestContent(
+      'Cargo.toml',
+      `[package]\nname = "my-crate"\n[dependencies]\nserde = "1.0"\ntokio = { version = "1.40" }\n[dev-dependencies]\ncriterion = "0.5"`,
+      true
+    );
+    assert.equal(cargo?.ecosystem, 'rust');
+    assert.equal(cargo?.packages.length, 3);
+
+    const pyproject = parseManifestContent(
+      'pyproject.toml',
+      `[project]\nname = "my-py"\ndependencies = ["fastapi>=0.110", "pydantic>=2.0"]`,
+      false
+    );
+    assert.equal(pyproject?.ecosystem, 'python');
+    assert.equal(pyproject?.packages.length, 2);
+
+    const reqs = parseManifestContent(
+      'requirements.txt',
+      `# comment\nrequests==2.32.0\nuvicorn[standard]>=0.30\n-r base.txt`,
+      false
+    );
+    assert.equal(reqs?.ecosystem, 'python');
+    assert.equal(reqs?.packages.map((p) => p.name).join(','), 'requests,uvicorn');
+
+    const gemfile = parseManifestContent(
+      'Gemfile',
+      `source "https://rubygems.org"\ngem "rails", "~> 7.1"\ngem "puma"\ngroup :development do\n  gem "rubocop"\nend`,
+      true
+    );
+    assert.equal(gemfile?.ecosystem, 'ruby');
+    assert.equal(gemfile?.packages.length, 3);
+
+    const csproj = parseManifestContent(
+      'App.csproj',
+      `<Project><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3" /></ItemGroup></Project>`,
+      false
+    );
+    assert.equal(csproj?.ecosystem, 'dotnet');
+    assert.equal(csproj?.packages[0]?.name, 'Newtonsoft.Json');
+  });
 });

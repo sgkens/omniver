@@ -1,3 +1,9 @@
+/**
+ * PkgPulse Express server entrypoint.
+ * Serves `/api/proxy` (SSRF-guarded registry relay), `/api/storage/*` persistence routes,
+ * `/api/auth/*` multi-user RBAC endpoints, `/api/sync/*` background sync controls,
+ * and static Vite/Svelte assets in production (or Vite HMR middleware in development).
+ */
 import express from 'express';
 import fs from 'fs';
 import path from 'path';

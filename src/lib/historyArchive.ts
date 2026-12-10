@@ -51,6 +51,13 @@ function sameChannelValues(a: DailyMetricPoint, b: DailyMetricPoint): boolean {
   );
 }
 
+/**
+ * Aggregates daily metric points into monthly {@link MonthlyArchiveRecord} rollups for a package.
+ *
+ * @param packageId - Target package ID.
+ * @param daily - Full or cold daily metric points.
+ * @returns Sorted monthly archive records.
+ */
 export function computeMonthlyRollups(
   packageId: string,
   allPoints: DailyMetricPoint[]
@@ -100,6 +107,14 @@ function earliestIsoDate(a?: string, b?: string): string | undefined {
   return a < b ? a : b;
 }
 
+/**
+ * Splits a full daily series into hot and cold windows, persists cold daily and monthly rollups
+ * into IndexedDB or the server database, and returns the updated hot series and archive metadata.
+ *
+ * @param pkgId - Target package ID.
+ * @param fullSeries - Complete merged daily series.
+ * @returns Hot daily series (`<= 365` days) and {@link HistoryArchiveMeta}.
+ */
 export async function upsertPackageArchive(
   packageId: string,
   incomingPatch: Map<string, Partial<DailyMetricPoint>>,
@@ -273,6 +288,12 @@ export async function upsertPackageArchive(
   }
 }
 
+/**
+ * Retrieves {@link HistoryArchiveMeta} for a single package from the active archive store.
+ *
+ * @param pkgId - Target package ID.
+ * @returns Archive metadata, or `null` if none exists.
+ */
 export async function getPackageArchiveMeta(
   packageId: string
 ): Promise<HistoryArchiveMeta | null> {
@@ -303,6 +324,11 @@ export async function getPackageArchiveMeta(
   }
 }
 
+/**
+ * Lists {@link HistoryArchiveMeta} for all archived packages, keyed by `packageId`.
+ *
+ * @returns Map of `packageId` to {@link HistoryArchiveMeta}.
+ */
 export async function listAllArchiveMeta(): Promise<Record<string, HistoryArchiveMeta>> {
   if (await isServerStorageAvailable()) {
     try {
@@ -334,6 +360,12 @@ export async function listAllArchiveMeta(): Promise<Record<string, HistoryArchiv
   }
 }
 
+/**
+ * Loads cold daily archive points (older than the 365-day hot window) for a package.
+ *
+ * @param pkgId - Target package ID.
+ * @returns Sorted cold {@link DailyMetricPoint} array.
+ */
 export async function loadPackageColdDaily(
   packageId: string,
   startDate?: string,
@@ -380,6 +412,12 @@ export async function loadPackageColdDaily(
   }
 }
 
+/**
+ * Loads pre-aggregated monthly archive records for a package.
+ *
+ * @param pkgId - Target package ID.
+ * @returns Sorted {@link MonthlyArchiveRecord} array.
+ */
 export async function loadPackageMonthlyArchive(
   packageId: string,
   startMonth?: string
@@ -424,6 +462,12 @@ export async function loadPackageMonthlyArchive(
   }
 }
 
+/**
+ * Loads and merges cold archive daily points with a package's hot `dailySeries`.
+ *
+ * @param pkg - Target {@link PackageRecord}.
+ * @returns Complete merged daily series.
+ */
 export async function loadMergedPackageDailySeries(
   pkg: PackageRecord,
   windowDays: number | 'all'
@@ -445,6 +489,12 @@ export async function loadMergedPackageDailySeries(
   );
 }
 
+/**
+ * Loads monthly rollup points for a package, combining archived monthly records with hot-window data.
+ *
+ * @param pkg - Target {@link PackageRecord}.
+ * @returns Monthly {@link DailyMetricPoint} series.
+ */
 export async function loadMergedPackageMonthlySource(
   pkg: PackageRecord,
   maxMonths: number | 'all'
@@ -520,6 +570,12 @@ function sumSeriesByDate(seriesList: DailyMetricPoint[][]): DailyMetricPoint[] {
   return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/**
+ * Aggregates merged hot+cold daily series across multiple packages into a single combined series.
+ *
+ * @param packages - Package records to aggregate.
+ * @returns Combined daily series sorted by date.
+ */
 export async function loadAggregatedDailySeries(
   packages: PackageRecord[],
   windowDays: number | 'all'
@@ -534,6 +590,12 @@ export async function loadAggregatedDailySeries(
   return sumSeriesByDate(perPkg);
 }
 
+/**
+ * Aggregates monthly series across multiple packages into a combined monthly source.
+ *
+ * @param packages - Package records to aggregate.
+ * @returns Combined monthly {@link DailyMetricPoint} series.
+ */
 export async function loadAggregatedMonthlySource(
   packages: PackageRecord[],
   maxMonths: number | 'all'
@@ -548,6 +610,11 @@ export async function loadAggregatedMonthlySource(
   return sumSeriesByDate(perPkg);
 }
 
+/**
+ * Exports all cold daily, monthly rollup, and metadata records from the active archive backend.
+ *
+ * @returns Full archive export bundle.
+ */
 export async function exportFullArchiveData(): Promise<{
   archiveDaily: HistoryDailyRow[];
   archiveMeta: HistoryArchiveMeta[];
@@ -594,6 +661,12 @@ export async function exportFullArchiveData(): Promise<{
   }
 }
 
+/**
+ * Imports cold daily, monthly rollup, and metadata records into the active archive backend.
+ *
+ * @param archive - Exported archive bundle.
+ * @param mode - `'replace'` clears existing archive data first; `'merge'` upserts.
+ */
 export async function importArchiveData(
   packages: PackageRecord[],
   archiveDaily: HistoryDailyRow[] = []

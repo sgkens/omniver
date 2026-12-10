@@ -84,6 +84,16 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME || 'sgkens' }}
           password: ${{ secrets.DOCKER_API_KEY }}
+      - name: Normalize tag version
+        id: tagver
+        if: github.ref_type == 'tag'
+        run: |
+          CLEAN="${GITHUB_REF_NAME#v}"
+          CLEAN="${CLEAN%-release}"
+          echo "version=${CLEAN}" >> "$GITHUB_OUTPUT"
+          if [[ "$CLEAN" =~ ^([0-9]+\.[0-9]+)\.[0-9]+$ ]]; then
+            echo "minor=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v5
@@ -91,8 +101,8 @@ jobs:
           images: ${{ env.DOCKERHUB_IMAGE }}
           tags: |
             type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=${{ steps.tagver.outputs.version }},enable=${{ github.ref_type == 'tag' && steps.tagver.outputs.version != '' }}
+            type=raw,value=${{ steps.tagver.outputs.minor }},enable=${{ github.ref_type == 'tag' && steps.tagver.outputs.minor != '' }}
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
       - name: Build and push image

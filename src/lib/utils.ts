@@ -6,6 +6,12 @@ import type {
   RegistryChannel,
 } from './types';
 
+/**
+ * Infers the {@link Ecosystem} for a package from its explicit `ecosystem` field or active channels.
+ *
+ * @param pkg - Package record or partial `{ ecosystem, channels }`.
+ * @returns Resolved {@link Ecosystem}.
+ */
 export function inferEcosystem(pkg: Pick<PackageRecord, 'ecosystem' | 'channels'>): Ecosystem {
   if (pkg.ecosystem) return pkg.ecosystem;
   if (pkg.channels.rubygems && !pkg.channels.npm && !pkg.channels.jsr) return 'ruby';
@@ -23,6 +29,12 @@ export function inferEcosystem(pkg: Pick<PackageRecord, 'ecosystem' | 'channels'
   return 'javascript';
 }
 
+/**
+ * Returns a human-readable display label for an {@link Ecosystem}.
+ *
+ * @param eco - Ecosystem key.
+ * @returns Display label (e.g. `'JavaScript / TS'`, `'Python (PyPI)'`).
+ */
 export function ecosystemLabel(eco: Ecosystem): string {
   switch (eco) {
     case 'javascript':
@@ -54,6 +66,12 @@ export function ecosystemLabel(eco: Ecosystem): string {
   }
 }
 
+/**
+ * Returns the primary {@link RegistryChannel} associated with an {@link Ecosystem}.
+ *
+ * @param eco - Ecosystem key.
+ * @returns Primary registry channel identifier.
+ */
 export function primaryChannelForEcosystem(eco: Ecosystem): RegistryChannel {
   switch (eco) {
     case 'ruby':
@@ -85,10 +103,22 @@ export function primaryChannelForEcosystem(eco: Ecosystem): RegistryChannel {
   }
 }
 
+/**
+ * Indicates whether the given ecosystem supports jsDelivr/UMD CDN hit tracking.
+ *
+ * @param eco - Ecosystem key.
+ * @returns `true` for JavaScript/TypeScript packages.
+ */
 export function ecosystemSupportsCdn(eco: Ecosystem): boolean {
   return eco === 'javascript';
 }
 
+/**
+ * Describes how download telemetry is reported for an ecosystem (`daily` vs `cumulative` counters).
+ *
+ * @param eco - Ecosystem key.
+ * @returns Telemetry mode and unit label.
+ */
 export function ecosystemTelemetryMode(
   eco: Ecosystem
 ): 'daily' | 'daily-snapshot' | 'cumulative' {
@@ -110,6 +140,13 @@ export function ecosystemTelemetryMode(
   return 'daily';
 }
 
+/**
+ * Normalizes a {@link PackageRecord} by inferring its ecosystem, sanitizing channels/dates,
+ * and sorting its daily series chronologically.
+ *
+ * @param pkg - Raw or partially populated package record.
+ * @returns Sanitized {@link PackageRecord}.
+ */
 export function sanitizePackageRecord(pkg: PackageRecord): PackageRecord {
   const eco = inferEcosystem(pkg);
   const primary = primaryChannelForEcosystem(eco);
@@ -241,6 +278,13 @@ export function sanitizePackageRecord(pkg: PackageRecord): PackageRecord {
   };
 }
 
+/**
+ * Extracts a grouping scope from a package name (e.g. `@scope` for npm/JSR, `vendor` for Composer).
+ *
+ * @param pkgName - Package name or slug.
+ * @param ecosystem - Ecosystem context (defaults to `'javascript'`).
+ * @returns Scope string.
+ */
 export function parseScope(pkgName: string, ecosystem: Ecosystem = 'javascript'): string {
   const trimmed = pkgName.trim();
   if (ecosystem === 'ruby') return 'ruby';
@@ -266,11 +310,23 @@ export function parseScope(pkgName: string, ecosystem: Ecosystem = 'javascript')
   return 'unscoped';
 }
 
+/**
+ * Formats an integer or numeric value using `en-US` locale separators.
+ *
+ * @param value - Numeric value to format.
+ * @returns Locale-formatted number string.
+ */
 export function formatNumber(value: number): string {
   if (!Number.isFinite(value)) return '0';
   return new Intl.NumberFormat('en-US').format(Math.round(value));
 }
 
+/**
+ * Formats a number in compact notation (`K`, `M`, `B`).
+ *
+ * @param value - Numeric value to format.
+ * @returns Compact human-readable string.
+ */
 export function formatCompact(value: number): string {
   if (!Number.isFinite(value)) return '0';
   if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`;
@@ -279,6 +335,12 @@ export function formatCompact(value: number): string {
   return String(Math.round(value));
 }
 
+/**
+ * Formats a percentage delta with an explicit `+` sign for non-negative values.
+ *
+ * @param value - Percentage change value.
+ * @returns Formatted percentage string (e.g. `'+12.4%'`).
+ */
 export function formatSignedPct(value: number): string {
   if (!Number.isFinite(value) || value === 0) return '0.0%';
   const prefix = value > 0 ? '+' : '';
@@ -288,6 +350,13 @@ export function formatSignedPct(value: number): string {
 /**
  * Returns an accessible CSS color string whose green saturation/vibrancy
  * increases smoothly as positive growth percentage climbs.
+ */
+/**
+ * Returns a Tailwind text color class for a percentage trend value in light or dark mode.
+ *
+ * @param trendPct - Percentage trend value.
+ * @param dark - Whether dark mode is active.
+ * @returns Tailwind color utility class.
  */
 export function trendColor(trendPct: number, dark = false): string {
   if (!Number.isFinite(trendPct) || trendPct === 0) {
@@ -309,6 +378,12 @@ export function trendColor(trendPct: number, dark = false): string {
   return `hsl(${hue}, ${sat}%, ${light}%)`;
 }
 
+/**
+ * Formats an ISO timestamp or date string as a short relative label (`Today`, `3d ago`, etc.).
+ *
+ * @param isoOrDate - ISO date/timestamp string or `null`.
+ * @returns Relative time label, or `'Never'`.
+ */
 export function formatRelativeDate(isoOrDate: string | null): string {
   if (!isoOrDate) return 'Never';
   const d = new Date(isoOrDate);
@@ -324,6 +399,12 @@ export function formatRelativeDate(isoOrDate: string | null): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * Sums all registry and CDN channel download counts for a single {@link DailyMetricPoint}.
+ *
+ * @param pt - Daily metric data point.
+ * @returns Total downloads/hits across all channels on that date.
+ */
 export function pointTotal(pt: DailyMetricPoint): number {
   return (
     (pt.npm || 0) +
@@ -360,6 +441,12 @@ export interface MonthlyMetricPoint extends DailyMetricPoint {
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/**
+ * Formats a `YYYY-MM` key into a short human-readable month label (e.g. `'Jan 2026'`).
+ *
+ * @param ym - Year-month string (`YYYY-MM`).
+ * @returns Formatted month label.
+ */
 export function formatMonthLabel(ym: string): string {
   const [y, m] = ym.split('-');
   const idx = Number(m) - 1;
@@ -367,6 +454,13 @@ export function formatMonthLabel(ym: string): string {
   return `${MONTH_NAMES[idx]} ${y}`;
 }
 
+/**
+ * Aggregates daily metric points into chronological monthly rollups with MoM % delta.
+ *
+ * @param series - Daily metric points.
+ * @param maxMonths - Optional cap on returned trailing months.
+ * @returns Array of {@link MonthlyMetricPoint} items.
+ */
 export function buildMonthlySeries(
   series: DailyMetricPoint[],
   activeChannel: RegistryChannel | 'all' = 'all'
@@ -423,6 +517,13 @@ export function buildMonthlySeries(
   return result;
 }
 
+/**
+ * Computes summary download, CDN, trend, and peak statistics for a package over `windowDays`.
+ *
+ * @param pkg - Target {@link PackageRecord}.
+ * @param windowDays - Rolling comparison window in days (defaults to `30`).
+ * @returns Computed {@link PackageStatsSummary}.
+ */
 export function computePackageStats(pkg: PackageRecord, windowDays = 30): PackageStatsSummary {
   const sorted = [...pkg.dailySeries].sort((a, b) => a.date.localeCompare(b.date));
   const recent = sorted.slice(-windowDays);
@@ -555,8 +656,16 @@ export function computePackageStats(pkg: PackageRecord, windowDays = 30): Packag
   };
 }
 
+/** Number of trailing days kept in the hot `PackageRecord.dailySeries` array. */
 export const HOT_WINDOW_DAYS = 365;
 
+/**
+ * Merges incoming daily metric points into an existing series without truncating to {@link HOT_WINDOW_DAYS}.
+ *
+ * @param existing - Existing daily series.
+ * @param incoming - Incoming daily points to merge.
+ * @returns Sorted, deduplicated daily series.
+ */
 export function mergeDailySeriesFull(
   existing: DailyMetricPoint[],
   incoming: Map<string, Partial<DailyMetricPoint>>
@@ -613,6 +722,13 @@ export function mergeDailySeriesFull(
   return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/**
+ * Splits a full daily series into hot (latest `hotDays`) and cold (older) partitions.
+ *
+ * @param fullSeries - Complete sorted daily series.
+ * @param hotDays - Number of trailing days to keep hot.
+ * @returns `{ hot, cold }` partitioned arrays.
+ */
 export function splitHotAndColdSeries(
   allPoints: DailyMetricPoint[],
   hotDays = HOT_WINDOW_DAYS
@@ -635,6 +751,13 @@ export function splitHotAndColdSeries(
   };
 }
 
+/**
+ * Merges incoming daily points into an existing series and retains only the latest {@link HOT_WINDOW_DAYS}.
+ *
+ * @param existing - Existing daily series.
+ * @param incoming - Incoming daily points.
+ * @returns Hot daily series capped at {@link HOT_WINDOW_DAYS}.
+ */
 export function mergeDailySeries(
   existing: DailyMetricPoint[],
   incoming: Map<string, Partial<DailyMetricPoint>>
@@ -642,6 +765,13 @@ export function mergeDailySeries(
   return mergeDailySeriesFull(existing, incoming).slice(-HOT_WINDOW_DAYS);
 }
 
+/**
+ * Downsamples a dense daily series to at most `maxPoints` buckets by summing adjacent days.
+ *
+ * @param series - Input daily series.
+ * @param maxPoints - Maximum number of output points.
+ * @returns Downsampled daily series.
+ */
 export function downsampleDailySeries(
   series: DailyMetricPoint[],
   maxPoints = 380
@@ -686,6 +816,12 @@ export function downsampleDailySeries(
   return out;
 }
 
+/**
+ * Returns a human-readable label for a {@link RegistryChannel}.
+ *
+ * @param channel - Registry channel key.
+ * @returns Display label.
+ */
 export function channelLabel(channel: RegistryChannel): string {
   switch (channel) {
     case 'npm':
@@ -735,10 +871,22 @@ export function channelLabel(channel: RegistryChannel): string {
   }
 }
 
+/**
+ * Converts a package name into a URL/ID-safe lowercase slug.
+ *
+ * @param name - Raw package name.
+ * @returns Normalized slug string.
+ */
 export function slugId(name: string): string {
   return name.trim().toLowerCase().replace(/[^a-z0-9@/_-]+/g, '-');
 }
 
+/**
+ * Validates that an external URL uses `http:` or `https:` to prevent unsafe `javascript:` links.
+ *
+ * @param url - Candidate external URL.
+ * @returns Normalized URL string, or `undefined` if invalid or unsafe.
+ */
 export function safeExternalUrl(url?: string | null): string | undefined {
   if (!url) return undefined;
   try {
@@ -765,6 +913,14 @@ export interface PackageHealthBreakdown {
   daysSinceRepoPush: number | null;
 }
 
+/**
+ * Computes a 0–100 {@link PackageHealthBreakdown} score across momentum, activity,
+ * footprint/documentation, and security advisories.
+ *
+ * @param pkg - Target {@link PackageRecord}.
+ * @param stats - Precomputed {@link PackageStatsSummary}.
+ * @returns Detailed health score breakdown.
+ */
 export function computePackageHealth(
   pkg: PackageRecord,
   staleDaysThreshold = 180
@@ -897,6 +1053,13 @@ function csvCell(v: string | number | undefined | null): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+/**
+ * Serializes a package's daily series into a CSV string.
+ *
+ * @param pkg - Target {@link PackageRecord}.
+ * @param overrideSeries - Optional merged hot+cold daily series to export instead of `pkg.dailySeries`.
+ * @returns CSV document string.
+ */
 export function buildTimeSeriesCsv(
   packages: PackageRecord[],
   seriesOverrides?: Map<string, DailyMetricPoint[]>
@@ -950,6 +1113,13 @@ export function buildTimeSeriesCsv(
   return rows.join('\n');
 }
 
+/**
+ * Serializes monthly rollup metrics into a CSV string.
+ *
+ * @param pkg - Target {@link PackageRecord}.
+ * @param monthly - Monthly rollup points.
+ * @returns CSV document string.
+ */
 export function buildMonthlyCsv(
   packages: PackageRecord[],
   seriesOverrides?: Map<string, DailyMetricPoint[]>
@@ -976,6 +1146,12 @@ export function buildMonthlyCsv(
   return rows.join('\n');
 }
 
+/**
+ * Generates a Markdown summary report table for a list of tracked packages.
+ *
+ * @param packages - Tracked {@link PackageRecord} list.
+ * @returns Markdown report string.
+ */
 export function buildMarkdownReport(packages: PackageRecord[]): string {
   const dateStr = new Date().toISOString().slice(0, 10);
   const lines: string[] = [
@@ -1063,10 +1239,22 @@ const REGISTRY_BADGE_COLORS: Record<string, string> = {
   openvsx: 'border-purple-200/80 bg-purple-50 text-purple-700 dark:border-purple-900/60 dark:bg-purple-950/40 dark:text-purple-300',
 };
 
+/**
+ * Returns the CSS color utility class for a registry or scope key.
+ *
+ * @param key - Registry channel or scope key.
+ * @returns CSS class string.
+ */
 export function registryColorClass(key: string): string {
   return REGISTRY_TEXT_COLORS[key] ?? 'text-slate-900 dark:text-slate-100';
 }
 
+/**
+ * Returns the CSS badge styling class for a registry or scope key.
+ *
+ * @param key - Registry channel or scope key.
+ * @returns CSS badge class string.
+ */
 export function registryBadgeClass(key: string): string {
   return (
     REGISTRY_BADGE_COLORS[key] ??

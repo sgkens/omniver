@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "provider": "github",
+  "scope": "project",
+  "project": {
+    "description": "Multi-ecosystem package telemetry, release tracking, security advisory auditing, and multi-year analytics dashboard.",
+    "topics": [
+      "package-telemetry",
+      "analytics",
+      "npm",
+      "pypi",
+      "crates-io",
+      "rubygems",
+      "nuget",
+      "svelte",
+      "bun",
+      "sqlite",
+      "postgresql",
+      "docker",
+      "pwa",
+      "security-advisories"
+    ]
+  },
+  "labels": [
+    {
+      "name": "scope::server",
+      "description": "Express API, SQLite/Turso/Postgres persistence, auth RBAC, and background sync.",
+      "color": "#1f77b4",
+      "textColor": "#FFFFFF"
+    },
+    {
+      "name": "scope::registries",
+      "description": "Ecosystem registry fetchers, OData/HTTP helpers, and OSV advisories.",
+      "color": "#2ca02c",
+      "textColor": "#FFFFFF"
+    },
+    {
+      "name": "scope::storage",
+      "description": "IndexedDB, multi-year history archive rollups, and client storage adapters.",
+      "color": "#9467bd",
+      "textColor": "#FFFFFF"
+    },
+    {
+      "name": "scope::ui",
+      "description": "Svelte 5 components, ApexCharts visualizations, theming, and UX.",
+      "color": "#e377c2",
+      "textColor": "#FFFFFF"
+    },
+    {
+      "name": "scope::tests",
+      "description": "Unit, integration, and coverage tests.",
+      "color": "#198754",
+      "textColor": "#FFFFFF"
+    },
+    {
+      "name": "scope::docker",
+      "description": "Dockerfile, Docker Compose, and container image publishing.",
+      "color": "#0db7ed",
+      "textColor": "#1c1c1c"
+    },
+    {
+      "name": "scope::k8s",
+      "description": "Kubernetes Kustomize deployment manifests.",
+      "color": "#326ce5",
+      "textColor": "#FFFFFF"
+    },
+    {
+      "name": "scope::docs",
+      "description": "README files, architecture docs, and environment templates.",
+      "color": "#0d6efd",
+      "textColor": "#FFFFFF"
+    },
+    {
+      "name": "scope::release",
+      "description": "Versioning, snapshot sync, and release assets.",
+      "color": "#6f42c1",
+      "textColor": "#FFFFFF"
+    },
+    {
+      "name": "scope::ci",
+      "description": "GitHub Actions, GitLab CI, and Codecov quality gates.",
+      "color": "#6610f2",
+      "textColor": "#FFFFFF"
+    },
+    {
+      "name": "scope::security",
+      "description": "Dependency security, SSRF guards, and vulnerability remediation.",
+      "color": "#dc3545",
+      "textColor": "#FFFFFF"
+    },
+    {
+      "name": "scope::maintenance",
+      "description": "Repository cleanup, refactors, dependency housekeeping, and maintenance.",
+      "color": "#adb5bd",
+      "textColor": "#1c1c1c"
+    }
+  ]
+}

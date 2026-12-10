@@ -1,0 +1,125 @@
+{
+  "project": {
+    "name": "pkgpulse",
+    "displayName": "PkgPulse",
+    "namespace": "sgkens",
+    "path": "sgkens/pkgpulse",
+    "artifactPath": "sgkens/pkgpulse",
+    "defaultBranch": "main",
+    "dockerImage": "sgkens/pkgpulse",
+    "bannerUrl": "https://bucket.s3.silvercottage.dev/logos/pkgpulse/dist/svg/pkgpulse-original.svg",
+    "documentationUrl": "https://github.com/sgkens/pkgpulse#readme"
+  },
+  "readmeHeader": {
+    "alignment": "center",
+    "badgeStyle": "flat-square",
+    "badgeColor": "#3b82f6",
+    "labelColor": "#0f172a",
+    "logoColor": "#3b82f6",
+    "codecovToken": ""
+  },
+  "readme": {
+    "requiredHeadings": [
+      { "level": 2, "name": "Supported Ecosystems & Data Sources" },
+      { "level": 2, "name": "Key Features" },
+      { "level": 2, "name": "Quick Start" },
+      { "level": 2, "name": "Persistent Storage Modes" },
+      { "level": 2, "name": "Architecture & Agent Handoff" }
+    ]
+  },
+  "commit": {
+    "defaultType": "feat",
+    "defaultScope": "ui",
+    "defaultDescription": "update package telemetry dashboard",
+    "types": [
+      { "name": "feat", "description": "add or change user-facing behavior" },
+      { "name": "fix", "description": "correct defective behavior" },
+      { "name": "docs", "description": "change documentation only" },
+      { "name": "refactor", "description": "restructure without behavior changes" },
+      { "name": "perf", "description": "improve runtime performance" },
+      { "name": "test", "description": "add or correct tests" },
+      { "name": "build", "description": "change build or dependencies" },
+      { "name": "ci", "description": "change continuous integration" },
+      { "name": "chore", "description": "perform repository maintenance" },
+      { "name": "revert", "description": "revert an earlier commit" }
+    ],
+    "scopes": [
+      {
+        "name": "rivet",
+        "description": "repository metadata automation",
+        "paths": [".rivet/**"]
+      },
+      {
+        "name": "server",
+        "description": "Express API, auth RBAC, alerts, scheduler, and sync queue",
+        "paths": ["server.ts", "server/**"]
+      },
+      {
+        "name": "registries",
+        "description": "ecosystem registry fetchers, OData/HTTP helpers, and OSV advisories",
+        "paths": ["src/lib/registries.ts", "src/lib/registries/**"]
+      },
+      {
+        "name": "storage",
+        "description": "IndexedDB, history archive rollups, and client storage adapters",
+        "paths": ["src/lib/storage.ts", "src/lib/historyArchive.ts", "src/lib/apiMetrics.ts"]
+      },
+      {
+        "name": "ui",
+        "description": "Svelte components, charts, theming, and frontend utilities",
+        "paths": ["src/App.svelte", "src/components/**", "src/lib/**", "src/main.ts", "src/index.css"]
+      },
+      {
+        "name": "tests",
+        "description": "unit and integration test suites",
+        "paths": ["tests/**"]
+      },
+      {
+        "name": "docker",
+        "description": "Dockerfile, Compose stack, and container documentation",
+        "paths": ["Dockerfile", ".dockerignore", "docker-compose.yml", "README-DOCKER.md"]
+      },
+      {
+        "name": "k8s",
+        "description": "Kubernetes Kustomize deployment manifests",
+        "paths": ["k8s/**"]
+      },
+      {
+        "name": "docs",
+        "description": "README, architecture docs, and environment templates",
+        "paths": ["README*.md", "architecture/**", "devtracker.md", ".env.example"]
+      },
+      {
+        "name": "release",
+        "description": "versioning, snapshot sync, and release assets",
+        "paths": ["package.json", "bun.lock", "scripts/**", "public/snapshot.json"]
+      },
+      {
+        "name": "ci",
+        "description": "GitHub Actions, GitLab CI, and Codecov configuration",
+        "paths": [".github/**", ".gitlab-ci.yml", "codecov.yml"]
+      },
+      { "name": "none", "description": "omit the commit scope", "paths": ["**"] }
+    ],
+    "preview": {
+      "maxDiffLines": 240
+    }
+  },
+  "authors": {
+    "mappings": []
+  },
+  "tagging": {
+    "prefix": "v",
+    "releaseSuffix": "-release",
+    "remote": "origin"
+  },
+  "gitlab": {
+    "baseUri": "https://gitlab.com",
+    "projectId": "",
+    "tokenEnvironmentVariable": "GITLAB_API_KEY"
+  },
+  "metadataSource": "repo_meta.json",
+  "labelScope": "project",
+  "defaultTextColor": "#FFFFFF",
+  "requestTimeoutSeconds": 30
+}

@@ -12,8 +12,10 @@ import type {
   StorageBreakdown,
 } from '../src/lib/types.ts';
 
+/** Supported server-side database drivers. */
 export type ServerStorageDriver = 'sqlite' | 'turso' | 'postgres' | 'disabled' | 'unavailable';
 
+/** Health and driver diagnostic payload returned by {@link getStorageHealth}. */
 export interface StorageHealthInfo {
   available: boolean;
   driver: ServerStorageDriver;
@@ -349,10 +351,16 @@ async function ensureInitialized(): Promise<void> {
   return initPromise;
 }
 
+/**
+ * Initializes the configured database driver (`sqlite`, `turso`, or `postgres`) and runs schema migrations.
+ */
 export async function initDatabase(): Promise<void> {
   await ensureInitialized();
 }
 
+/**
+ * Resets cached database connection state for isolated test runs.
+ */
 export function resetDatabaseForTests(): void {
   executor = null;
   initPromise = null;
@@ -360,10 +368,19 @@ export function resetDatabaseForTests(): void {
   initFailureReason = undefined;
 }
 
+/**
+ * Returns `true` when `PKGPULSE_WRITE_TOKEN` is configured to guard mutating endpoints.
+ */
 export function isWriteProtected(): boolean {
   return Boolean((process.env.PKGPULSE_WRITE_TOKEN || '').trim());
 }
 
+/**
+ * Verifies an HTTP `Authorization` header against `PKGPULSE_WRITE_TOKEN` in constant time.
+ *
+ * @param authHeader - Raw `Authorization` header value.
+ * @returns `true` if write protection is disabled or the bearer token matches.
+ */
 export function verifyWriteToken(authHeader?: string): boolean {
   const expected = (process.env.PKGPULSE_WRITE_TOKEN || '').trim();
   if (!expected) return true;
@@ -540,10 +557,21 @@ function earliestIsoDate(a?: string | null, b?: string | null): string | undefin
   return a < b ? a : b;
 }
 
+/**
+ * Validates that a package ID is a non-empty string of safe characters (`<= 200` chars).
+ *
+ * @param id - Candidate package ID.
+ * @returns `true` if valid.
+ */
 export function validatePackageId(id: string): boolean {
   return typeof id === 'string' && id.trim().length > 0 && id.length <= 180;
 }
 
+/**
+ * Probes the active database connection and returns driver availability and counts.
+ *
+ * @returns {@link StorageHealthInfo} snapshot.
+ */
 export async function getStorageHealth(): Promise<StorageHealthInfo> {
   await ensureInitialized();
   if (!executor) {
@@ -576,6 +604,11 @@ export async function getStorageHealth(): Promise<StorageHealthInfo> {
   };
 }
 
+/**
+ * Loads all persisted {@link PackageRecord} rows from the database.
+ *
+ * @returns Array of package records.
+ */
 export async function loadPackagesFromDb(): Promise<PackageRecord[]> {
   await ensureInitialized();
   if (!executor) return [];
@@ -593,6 +626,11 @@ export async function loadPackagesFromDb(): Promise<PackageRecord[]> {
   return out;
 }
 
+/**
+ * Loads persisted {@link AppSettings} from the database, falling back to defaults.
+ *
+ * @returns Resolved {@link AppSettings}.
+ */
 export async function loadSettingsFromDb(): Promise<AppSettings> {
   await ensureInitialized();
   if (!executor) return { ...DEFAULT_SETTINGS };
@@ -608,6 +646,11 @@ export async function loadSettingsFromDb(): Promise<AppSettings> {
   }
 }
 
+/**
+ * Persists {@link AppSettings} to the database.
+ *
+ * @param settings - Updated application settings.
+ */
 export async function saveSettingsToDb(settings: AppSettings): Promise<void> {
   await ensureInitialized();
   if (!executor) throw new Error('Server database unavailable');
@@ -665,6 +708,11 @@ async function upsertSinglePackageRow(
   );
 }
 
+/**
+ * Inserts or updates a single {@link PackageRecord} in the database.
+ *
+ * @param pkg - Package record to upsert.
+ */
 export async function upsertPackageInDb(pkg: PackageRecord): Promise<void> {
   await ensureInitialized();
   if (!executor) throw new Error('Server database unavailable');
@@ -676,6 +724,12 @@ export async function upsertPackageInDb(pkg: PackageRecord): Promise<void> {
   });
 }
 
+/**
+ * Inserts or updates a list of {@link PackageRecord} items in chunked database batches.
+ *
+ * @param packages - Package records to upsert.
+ * @param chunkSize - Number of records per transaction chunk (defaults to `50`).
+ */
 export async function upsertPackagesBatchInDb(
   packages: PackageRecord[],
   chunkSize = 250
@@ -705,6 +759,11 @@ export async function upsertPackagesBatchInDb(
   return { upserted: cleanList.length };
 }
 
+/**
+ * Atomically replaces all packages in the database with the provided list.
+ *
+ * @param packages - Complete replacement package list.
+ */
 export async function replaceAllPackagesInDb(packages: PackageRecord[]): Promise<void> {
   await ensureInitialized();
   if (!executor) throw new Error('Server database unavailable');
@@ -728,6 +787,7 @@ export async function replaceAllPackagesInDb(packages: PackageRecord[]): Promise
   });
 }
 
+/** Query options for {@link queryPackagesFromDb}. */
 export interface PackagePageQuery {
   limit?: number;
   offset?: number;
@@ -740,6 +800,7 @@ export interface PackagePageQuery {
   summaryOnly?: boolean;
 }
 
+/** Paginated package query response from {@link queryPackagesFromDb}. */
 export interface PackagePageResult {
   items: PackageRecord[];
   total: number;
@@ -758,6 +819,11 @@ function toSummaryPackageRecord(pkg: PackageRecord): PackageRecord {
   };
 }
 
+/**
+ * Returns the total number of tracked packages in the database.
+ *
+ * @returns Package count.
+ */
 export async function countPackagesInDb(): Promise<number> {
   await ensureInitialized();
   if (!executor) return 0;
@@ -765,6 +831,12 @@ export async function countPackagesInDb(): Promise<number> {
   return Number(rows[0]?.cnt ?? 0);
 }
 
+/**
+ * Loads a single full {@link PackageRecord} by its ID.
+ *
+ * @param id - Package ID.
+ * @returns Matching {@link PackageRecord}, or `null` if not found.
+ */
 export async function loadPackageByIdFromDb(id: string): Promise<PackageRecord | null> {
   await ensureInitialized();
   if (!executor || !validatePackageId(id)) return null;
@@ -780,6 +852,12 @@ export async function loadPackageByIdFromDb(id: string): Promise<PackageRecord |
   }
 }
 
+/**
+ * Queries, filters, sorts, and paginates packages from the database.
+ *
+ * @param query - Filter, sort, and pagination parameters.
+ * @returns {@link PackagePageResult} with matching items and total count.
+ */
 export async function queryPackagesFromDb(
   query: PackagePageQuery = {}
 ): Promise<PackagePageResult> {
@@ -849,6 +927,12 @@ export async function queryPackagesFromDb(
   return { items, total, limit, offset, summaryOnly };
 }
 
+/**
+ * Loads a batch of packages eligible for background server sync, optionally filtered by IDs or staleness.
+ *
+ * @param options - Package ID filter, `staleBeforeIso` cutoff, `limit`, and `offset`.
+ * @returns Array of {@link PackageRecord} items to sync.
+ */
 export async function loadPackagesForSyncFromDb(options: {
   packageIds?: string[];
   staleBeforeIso?: string;
@@ -894,6 +978,11 @@ export async function loadPackagesForSyncFromDb(options: {
   return out;
 }
 
+/**
+ * Deletes a package and its associated archive rows from the database.
+ *
+ * @param id - Package ID to delete.
+ */
 export async function deletePackageInDb(id: string): Promise<void> {
   await ensureInitialized();
   if (!executor) throw new Error('Server database unavailable');
@@ -905,6 +994,11 @@ export async function deletePackageInDb(id: string): Promise<void> {
   });
 }
 
+/**
+ * Purges cold daily, monthly, and metadata archive rows for the given package IDs.
+ *
+ * @param packageIds - Package IDs to purge.
+ */
 export async function purgeArchiveInDb(packageIds: string[]): Promise<void> {
   await ensureInitialized();
   if (!executor || packageIds.length === 0) return;
@@ -918,6 +1012,9 @@ export async function purgeArchiveInDb(packageIds: string[]): Promise<void> {
   });
 }
 
+/**
+ * Deletes all cold daily, monthly, and metadata archive rows from the database.
+ */
 export async function clearAllArchiveInDb(): Promise<void> {
   await ensureInitialized();
   if (!executor) return;
@@ -986,6 +1083,13 @@ function mapDbMetaRow(r: Record<string, unknown>): HistoryArchiveMeta {
   };
 }
 
+/**
+ * Persists hot/cold daily split and monthly rollups for a package in the database.
+ *
+ * @param pkgId - Package ID.
+ * @param fullSeries - Complete merged daily series.
+ * @returns Hot daily series (`<= 365` days) and {@link HistoryArchiveMeta}.
+ */
 export async function upsertPackageArchiveInDb(
   packageId: string,
   incomingEntries: Array<[string, Partial<DailyMetricPoint>]>,
@@ -1172,6 +1276,12 @@ export async function upsertPackageArchiveInDb(
   });
 }
 
+/**
+ * Loads {@link HistoryArchiveMeta} for a single package from the database.
+ *
+ * @param pkgId - Package ID.
+ * @returns Archive metadata, or `null`.
+ */
 export async function getPackageArchiveMetaFromDb(
   packageId: string
 ): Promise<HistoryArchiveMeta | null> {
@@ -1184,6 +1294,11 @@ export async function getPackageArchiveMetaFromDb(
   return rows[0] ? mapDbMetaRow(rows[0]) : null;
 }
 
+/**
+ * Lists {@link HistoryArchiveMeta} for all archived packages in the database.
+ *
+ * @returns Map of `packageId` to {@link HistoryArchiveMeta}.
+ */
 export async function listAllArchiveMetaFromDb(): Promise<Record<string, HistoryArchiveMeta>> {
   await ensureInitialized();
   if (!executor) return {};
@@ -1196,6 +1311,12 @@ export async function listAllArchiveMetaFromDb(): Promise<Record<string, History
   return out;
 }
 
+/**
+ * Loads cold daily archive rows for a package from the database.
+ *
+ * @param pkgId - Package ID.
+ * @returns Sorted {@link DailyMetricPoint} array.
+ */
 export async function loadPackageColdDailyFromDb(
   packageId: string,
   startDate?: string,
@@ -1220,6 +1341,12 @@ export async function loadPackageColdDailyFromDb(
   return rows.map((r) => toDailyPoint(mapDbDailyRow(r)));
 }
 
+/**
+ * Loads pre-aggregated monthly archive rows for a package from the database.
+ *
+ * @param pkgId - Package ID.
+ * @returns Sorted {@link MonthlyArchiveRecord} array.
+ */
 export async function loadPackageMonthlyFromDb(
   packageId: string,
   startMonth?: string
@@ -1239,6 +1366,11 @@ export async function loadPackageMonthlyFromDb(
   return rows.map(mapDbMonthlyRow);
 }
 
+/**
+ * Exports all cold daily, monthly rollup, and metadata rows from the database.
+ *
+ * @returns Full archive export bundle.
+ */
 export async function exportFullArchiveFromDb(): Promise<{
   archiveDaily: HistoryDailyRow[];
   archiveMeta: HistoryArchiveMeta[];
@@ -1257,6 +1389,12 @@ export async function exportFullArchiveFromDb(): Promise<{
   };
 }
 
+/**
+ * Imports cold daily, monthly rollup, and metadata rows into the database.
+ *
+ * @param archive - Exported archive bundle.
+ * @param mode - `'replace'` clears existing rows first; `'merge'` upserts.
+ */
 export async function importArchiveInDb(
   packages: PackageRecord[],
   archiveDaily: HistoryDailyRow[] = []
@@ -1277,6 +1415,11 @@ export async function importArchiveInDb(
   }
 }
 
+/**
+ * Estimates storage usage across hot packages, cold daily rows, and monthly archive rows in the database.
+ *
+ * @returns {@link StorageBreakdown} summary.
+ */
 export async function estimateStorageBreakdownFromDb(): Promise<StorageBreakdown> {
   await ensureInitialized();
   if (!executor) {
@@ -1323,6 +1466,12 @@ export type AlertLogRow = {
   delivered_at: string;
 };
 
+/**
+ * Filters candidate alert keys to only those not previously recorded in `alert_log`.
+ *
+ * @param keys - Candidate alert deduplication keys.
+ * @returns Set of undelivered alert keys.
+ */
 export async function filterUndeliveredAlertKeysInDb(keys: string[]): Promise<Set<string>> {
   await ensureInitialized();
   if (!executor || keys.length === 0) return new Set(keys);
@@ -1339,6 +1488,11 @@ export async function filterUndeliveredAlertKeysInDb(keys: string[]): Promise<Se
   return new Set(keys.filter((k) => !existing.has(k)));
 }
 
+/**
+ * Records delivered alerts in `alert_log` to prevent duplicate webhook notifications.
+ *
+ * @param entries - Delivered alert records.
+ */
 export async function recordDeliveredAlertsInDb(
   alerts: Array<{ key: string; packageId: string; kind: string; summary: string }>
 ): Promise<void> {
@@ -1357,6 +1511,12 @@ export async function recordDeliveredAlertsInDb(
   });
 }
 
+/**
+ * Lists the most recent delivered alerts from `alert_log`.
+ *
+ * @param limit - Maximum number of rows to return (defaults to `50`).
+ * @returns Recent {@link AlertLogRow} entries.
+ */
 export async function listRecentAlertsFromDb(limit = 50): Promise<AlertLogRow[]> {
   await ensureInitialized();
   if (!executor) return [];
@@ -1374,6 +1534,9 @@ export type DbUserRow = {
   created_at: string;
 };
 
+/**
+ * Returns the total number of registered users in the `users` table.
+ */
 export async function countUsersInDb(): Promise<number> {
   await ensureInitialized();
   if (!executor) return 0;
@@ -1381,6 +1544,12 @@ export async function countUsersInDb(): Promise<number> {
   return Number(rows[0]?.cnt ?? 0);
 }
 
+/**
+ * Looks up a user record by username.
+ *
+ * @param username - Target username.
+ * @returns {@link DbUserRow}, or `null` if not found.
+ */
 export async function getUserByUsernameFromDb(username: string): Promise<DbUserRow | null> {
   await ensureInitialized();
   if (!executor) return null;
@@ -1391,6 +1560,13 @@ export async function getUserByUsernameFromDb(username: string): Promise<DbUserR
   return rows[0] ?? null;
 }
 
+/**
+ * Creates a new user row in the `users` table.
+ *
+ * @param username - Unique username.
+ * @param passwordHash - Scrypt password hash (`salt:hashHex`).
+ * @param role - Assigned {@link UserRole}.
+ */
 export async function createUserInDb(
   username: string,
   role: 'admin' | 'editor' | 'viewer',
@@ -1412,6 +1588,11 @@ export async function createUserInDb(
   );
 }
 
+/**
+ * Lists all users without exposing `password_hash`.
+ *
+ * @returns Array of sanitized user metadata rows.
+ */
 export async function listUsersFromDb(): Promise<Array<Omit<DbUserRow, 'password_hash'>>> {
   await ensureInitialized();
   if (!executor) return [];
@@ -1420,6 +1601,11 @@ export async function listUsersFromDb(): Promise<Array<Omit<DbUserRow, 'password
   );
 }
 
+/**
+ * Deletes a user by username from the `users` table.
+ *
+ * @param username - Username to delete.
+ */
 export async function deleteUserInDb(username: string): Promise<void> {
   await ensureInitialized();
   if (!executor) throw new Error('Server database unavailable');

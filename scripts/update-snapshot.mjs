@@ -14,6 +14,13 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const snapshotPath = path.resolve(__dirname, '../public/snapshot.json');
 
+/**
+ * Performs an HTTP GET request with an abort timeout and returns parsed JSON or `null`.
+ *
+ * @param {string} url - Target JSON endpoint.
+ * @param {number} [timeoutMs=9000] - Request timeout in milliseconds.
+ * @returns {Promise<any | null>}
+ */
 async function getJson(url, timeoutMs = 9000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -34,6 +41,14 @@ async function getJson(url, timeoutMs = 9000) {
   }
 }
 
+/**
+ * Performs an HTTP POST request with a JSON body and returns parsed JSON or `null`.
+ *
+ * @param {string} url - Target JSON endpoint.
+ * @param {unknown} body - JSON-serializable payload.
+ * @param {number} [timeoutMs=7000] - Request timeout in milliseconds.
+ * @returns {Promise<any | null>}
+ */
 async function postJson(url, body, timeoutMs = 7000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -57,6 +72,13 @@ async function postJson(url, body, timeoutMs = 7000) {
   }
 }
 
+/**
+ * Merges incoming per-date channel patches into an existing daily series, keeping the latest 366 days.
+ *
+ * @param {Array<Record<string, any>>} [existing=[]] - Existing daily data points.
+ * @param {Map<string, Record<string, any>>} incomingMap - Map of `YYYY-MM-DD` to channel patches.
+ * @returns {Array<Record<string, any>>}
+ */
 function mergeDaily(existing = [], incomingMap) {
   const byDate = new Map();
   for (const pt of existing) {
@@ -84,6 +106,12 @@ function mergeDaily(existing = [], incomingMap) {
     .slice(-366);
 }
 
+/**
+ * Refreshes live telemetry, version metadata, and OSV advisories for a single snapshot package entry.
+ *
+ * @param {Record<string, any>} pkg - Existing package record from `snapshot.json`.
+ * @returns {Promise<Record<string, any>>}
+ */
 async function refreshPackage(pkg) {
   const incoming = new Map();
   const next = { ...pkg };

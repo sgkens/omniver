@@ -1,9 +1,17 @@
+/** Options configuring the {@link inView} Svelte intersection-observer action. */
 export interface InViewOptions {
   delay?: number;
   threshold?: number;
   once?: boolean;
 }
 
+/**
+ * Svelte action that reveals an element by adding `.is-visible` when it enters the viewport.
+ *
+ * @param node - Target HTML element.
+ * @param options - Delay, intersection threshold, and one-shot options.
+ * @returns Svelte action lifecycle object with `destroy`.
+ */
 export function inView(node: HTMLElement, options: InViewOptions = {}) {
   const { delay = 0, threshold = 0.05, once = true } = options;
 
@@ -49,6 +57,13 @@ export function inView(node: HTMLElement, options: InViewOptions = {}) {
   };
 }
 
+/**
+ * Svelte action that invokes `onIntersect` whenever a sentinel element approaches the viewport.
+ *
+ * @param node - Sentinel HTML element.
+ * @param onIntersect - Callback invoked when the sentinel intersects.
+ * @returns Svelte action lifecycle object with `update` and `destroy`.
+ */
 export function sentinelObserve(node: HTMLElement, onIntersect: () => void) {
   if (typeof IntersectionObserver === 'undefined') return {};
 
@@ -76,6 +91,12 @@ export function sentinelObserve(node: HTMLElement, onIntersect: () => void) {
   };
 }
 
+/**
+ * Attaches a global passive scroll listener that toggles `data-scrolling="true"` on active
+ * scroll containers for custom scrollbar visibility transitions.
+ *
+ * @returns Cleanup function removing the scroll listener.
+ */
 export function setupGlobalScrollVisibility(): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return () => {};
