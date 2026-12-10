@@ -1,12 +1,14 @@
 import type { Ecosystem, PackageRecord, RepoUsageEntry } from './types.ts';
 import { inferEcosystem, parseScope, primaryChannelForEcosystem, slugId } from './utils.ts';
 
+/** Single dependency extracted from a package manifest file. */
 export interface ParsedManifestPackage {
   name: string;
   dev: boolean;
   version?: string;
 }
 
+/** Result of parsing a project manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, etc.). */
 export interface ManifestParseResult {
   ecosystem: Ecosystem;
   detectedFormat: string;
@@ -58,6 +60,15 @@ function parsePep508Name(spec: string): string | null {
   return match?.[1] ?? null;
 }
 
+/**
+ * Parses a package manifest file (`package.json`, `composer.json`, `Cargo.toml`, `pyproject.toml`,
+ * `requirements.txt`, `Gemfile`, `mix.exs`, or `*.csproj`) into normalized dependency entries.
+ *
+ * @param filename - Original manifest filename (used for format detection).
+ * @param rawContent - Raw text content of the manifest.
+ * @param includeDev - Whether to include development/test dependencies.
+ * @returns Parsed {@link ManifestParseResult}, or `null` if the format is unrecognized.
+ */
 export function parseManifestContent(
   filename: string,
   rawContent: string,
@@ -327,6 +338,15 @@ export function parseManifestContent(
   return null;
 }
 
+/**
+ * Constructs a new {@link PackageRecord} skeleton from a parsed manifest dependency.
+ *
+ * @param name - Package identifier in its ecosystem registry.
+ * @param ecosystem - Target {@link Ecosystem}.
+ * @param scopeOverride - Optional project scope override (e.g. `@my-app`).
+ * @param usage - Optional repository pinned-version usage entry.
+ * @returns Initialized {@link PackageRecord} ready for live sync.
+ */
 export function buildPackageRecordFromManifest(
   name: string,
   ecosystem: Ecosystem,

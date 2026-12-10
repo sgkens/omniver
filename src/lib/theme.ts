@@ -1,5 +1,6 @@
 import type { AccentColor } from './types';
 
+/** CSS color token preset for an {@link AccentColor} theme option. */
 export interface AccentPreset {
   id: AccentColor;
   label: string;
@@ -12,6 +13,7 @@ export interface AccentPreset {
   textDark: string;
 }
 
+/** Available UI accent color presets keyed by {@link AccentColor}. */
 export const ACCENT_PRESETS: AccentPreset[] = [
   {
     id: 'blue',
@@ -81,6 +83,12 @@ export const ACCENT_PRESETS: AccentPreset[] = [
   },
 ];
 
+/**
+ * Applies light/dark mode and CSS custom properties for the chosen {@link AccentColor} to `document.documentElement`.
+ *
+ * @param theme - Active color scheme (`'light'` or `'dark'`).
+ * @param accent - Accent color identifier (defaults to `'blue'`).
+ */
 export function applyThemeAndAccent(theme: 'light' | 'dark', accent: AccentColor = 'blue') {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;

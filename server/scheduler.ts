@@ -1,6 +1,7 @@
 import { loadSettingsFromDb } from './db.ts';
 import { getServerSyncStatus, startServerSyncJob } from './syncQueue.ts';
 
+/** Current state of the background auto-sync scheduler. */
 export interface SchedulerStatus {
   enabled: boolean;
   intervalHours: number;
@@ -20,6 +21,11 @@ function clearTimer() {
   }
 }
 
+/**
+ * Returns a snapshot of the current background sync scheduler status.
+ *
+ * @returns Current {@link SchedulerStatus}.
+ */
 export function getSchedulerStatus(): SchedulerStatus {
   return {
     enabled: intervalHours > 0,
@@ -29,6 +35,13 @@ export function getSchedulerStatus(): SchedulerStatus {
   };
 }
 
+/**
+ * Configures (or disables when `hours <= 0`) the recurring background sync interval,
+ * clamped to at most 168 hours (7 days).
+ *
+ * @param hours - Sync interval in hours.
+ * @returns Updated {@link SchedulerStatus}.
+ */
 export function updateSchedulerInterval(hours: number): SchedulerStatus {
   clearTimer();
   const safeHours = Number.isFinite(hours) && hours > 0 ? Math.min(168, Math.floor(hours)) : 0;
@@ -59,6 +72,11 @@ export function updateSchedulerInterval(hours: number): SchedulerStatus {
   return getSchedulerStatus();
 }
 
+/**
+ * Initializes the scheduler on server startup from `AUTO_SYNC_CRON_HOURS` or persisted DB settings.
+ *
+ * @returns Initialized {@link SchedulerStatus}.
+ */
 export async function initScheduler(): Promise<SchedulerStatus> {
   const envHours = Number(process.env.AUTO_SYNC_CRON_HOURS || '0');
   if (Number.isFinite(envHours) && envHours > 0) {
@@ -75,6 +93,9 @@ export async function initScheduler(): Promise<SchedulerStatus> {
   return getSchedulerStatus();
 }
 
+/**
+ * Stops the background sync timer and resets the scheduler interval to disabled.
+ */
 export function stopScheduler(): void {
   clearTimer();
   intervalHours = 0;

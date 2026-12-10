@@ -7,6 +7,7 @@ import {
   upsertPackagesBatchInDb,
 } from './db.ts';
 
+/** Options for starting a background server-side package sync job. */
 export interface ServerSyncOptions {
   packageIds?: string[];
   staleHours?: number;
@@ -14,6 +15,7 @@ export interface ServerSyncOptions {
   delayMs?: number;
 }
 
+/** Live progress and status snapshot for the background sync queue. */
 export interface ServerSyncStatus {
   running: boolean;
   jobId: string | null;
@@ -42,10 +44,20 @@ const state: ServerSyncStatus = {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Returns a shallow copy of the current background sync job status.
+ *
+ * @returns Current {@link ServerSyncStatus}.
+ */
 export function getServerSyncStatus(): ServerSyncStatus {
   return { ...state };
 }
 
+/**
+ * Requests cooperative cancellation of the currently running server sync job.
+ *
+ * @returns Updated {@link ServerSyncStatus}.
+ */
 export function cancelServerSyncJob(): ServerSyncStatus {
   if (state.running) {
     state.cancelled = true;
@@ -53,6 +65,13 @@ export function cancelServerSyncJob(): ServerSyncStatus {
   return getServerSyncStatus();
 }
 
+/**
+ * Starts an asynchronous background sync job for all, stale, or specified packages.
+ * If a job is already running, returns the active status without starting a duplicate.
+ *
+ * @param options - Concurrency, delay, stale-window, and package ID filter options.
+ * @returns Initial {@link ServerSyncStatus} for the job.
+ */
 export async function startServerSyncJob(options: ServerSyncOptions = {}): Promise<ServerSyncStatus> {
   if (state.running) {
     return getServerSyncStatus();

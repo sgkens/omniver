@@ -17,12 +17,25 @@ function getSessionSecret(): string {
   return (process.env.PKGPULSE_SESSION_SECRET || '').trim() || runtimeFallbackSecret;
 }
 
+/**
+ * Hashes a plaintext password using `crypto.scryptSync` with a random 16-byte salt.
+ *
+ * @param password - Plaintext password.
+ * @returns Salt and derived key encoded as `salt:hashHex`.
+ */
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
   return `${salt}:${derived}`;
 }
 
+/**
+ * Verifies a plaintext password against a stored `salt:hashHex` scrypt hash in constant time.
+ *
+ * @param password - Candidate plaintext password.
+ * @param storedHash - Stored `salt:hashHex` password hash.
+ * @returns `true` if the password matches.
+ */
 export function verifyPassword(password: string, storedHash: string): boolean {
   const [salt, hashHex] = storedHash.split(':');
   if (!salt || !hashHex) return false;
@@ -32,6 +45,13 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(expected, actual);
 }
 
+/**
+ * Signs an HMAC-SHA256 session token valid for 7 days.
+ *
+ * @param username - Authenticated username.
+ * @param role - Assigned {@link UserRole}.
+ * @returns Signed `payload.signature` token string.
+ */
 export function signSessionToken(username: string, role: UserRole): string {
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
   const payload = Buffer.from(JSON.stringify({ u: username, r: role, exp }), 'utf8').toString('base64url');
@@ -39,6 +59,12 @@ export function signSessionToken(username: string, role: UserRole): string {
   return `${payload}.${sig}`;
 }
 
+/**
+ * Verifies a signed session token's HMAC signature and expiration timestamp.
+ *
+ * @param token - Session token from the `pkgpulse_session` cookie.
+ * @returns Decoded `{ username, role }` if valid and unexpired, otherwise `null`.
+ */
 export function verifySessionToken(token: string): { username: string; role: UserRole } | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -62,6 +88,12 @@ export function verifySessionToken(token: string): { username: string; role: Use
   }
 }
 
+/**
+ * Parses an HTTP `Cookie` header into a key/value dictionary.
+ *
+ * @param header - Raw `Cookie` header string.
+ * @returns Map of cookie names to decoded values.
+ */
 export function parseCookieHeader(header?: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (!header) return out;
@@ -75,6 +107,12 @@ export function parseCookieHeader(header?: string): Record<string, string> {
   return out;
 }
 
+/**
+ * Checks whether multi-user RBAC authentication is enabled via `PKGPULSE_AUTH_ENABLED`
+ * or existing users in the database.
+ *
+ * @returns `true` if multi-user authentication is active.
+ */
 export async function isMultiUserAuthEnabled(): Promise<boolean> {
   if ((process.env.PKGPULSE_AUTH_ENABLED || '').trim().toLowerCase() === 'true') {
     return true;
@@ -82,6 +120,12 @@ export async function isMultiUserAuthEnabled(): Promise<boolean> {
   return (await countUsersInDb()) > 0;
 }
 
+/**
+ * Extracts and verifies the active user session from an HTTP `Cookie` header.
+ *
+ * @param cookieHeader - Raw `Cookie` header string.
+ * @returns Verified session `{ username, role }`, or `null`.
+ */
 export function getSessionFromRequest(cookieHeader?: string): { username: string; role: UserRole } | null {
   const cookies = parseCookieHeader(cookieHeader);
   const token = cookies[COOKIE_NAME];
@@ -89,6 +133,12 @@ export function getSessionFromRequest(cookieHeader?: string): { username: string
   return verifySessionToken(token);
 }
 
+/**
+ * Builds the `Set-Cookie` header string for an authenticated session token.
+ *
+ * @param token - Signed session token.
+ * @returns Formatted `Set-Cookie` attribute string.
+ */
 export function buildSessionCookie(token: string): string {
   const secure = process.env.NODE_ENV === 'production' && process.env.PKGPULSE_INSECURE_COOKIE !== '1'
     ? '; Secure'
@@ -96,10 +146,23 @@ export function buildSessionCookie(token: string): string {
   return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_SEC}${secure}`;
 }
 
+/**
+ * Builds a `Set-Cookie` header string that clears the session cookie immediately.
+ *
+ * @returns Expired `Set-Cookie` attribute string.
+ */
 export function buildClearSessionCookie(): string {
   return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
+/**
+ * Authorizes a mutating API request using either multi-user session cookies (requiring non-viewer role)
+ * or the configured `PKGPULSE_WRITE_TOKEN` bearer token.
+ *
+ * @param authHeader - Optional `Authorization` header.
+ * @param cookieHeader - Optional `Cookie` header.
+ * @returns Authorization result with optional failure `reason` and active `session`.
+ */
 export async function authorizeWriteRequest(
   authHeader?: string,
   cookieHeader?: string

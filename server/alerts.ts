@@ -7,8 +7,10 @@ import {
   recordDeliveredAlertsInDb,
 } from './db.ts';
 
+/** Supported alert categories emitted by the evaluator. */
 export type AlertKind = 'cve' | 'deprecated' | 'stale' | 'volume_swing';
 
+/** Alert item produced by {@link evaluatePackageAlerts}. */
 export interface EvaluatedAlert {
   key: string;
   packageId: string;
@@ -17,6 +19,14 @@ export interface EvaluatedAlert {
   summary: string;
 }
 
+/**
+ * Evaluates tracked packages for security advisories, deprecations, stale upstream repositories,
+ * and significant 30-day download volume swings.
+ *
+ * @param packages - Package records to inspect.
+ * @param settings - Optional threshold overrides (`alertThresholdPct`, `staleDaysThreshold`).
+ * @returns Array of {@link EvaluatedAlert} entries ready for deduplication and dispatch.
+ */
 export function evaluatePackageAlerts(
   packages: PackageRecord[],
   settings: Partial<AppSettings> = {}
@@ -82,6 +92,14 @@ export function evaluatePackageAlerts(
   return alerts;
 }
 
+/**
+ * Evaluates packages, filters out already-delivered alert keys, and posts a digest
+ * to the configured webhook URL when alerts are enabled.
+ *
+ * @param packages - Package records to evaluate.
+ * @param webhookOverride - Optional explicit webhook URL overriding DB/env settings.
+ * @returns Summary of evaluated count, dispatched count, and whether a webhook is configured.
+ */
 export async function dispatchPendingAlerts(
   packages: PackageRecord[],
   webhookOverride?: string

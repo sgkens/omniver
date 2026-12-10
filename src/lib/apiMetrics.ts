@@ -21,6 +21,12 @@ const EMPTY_BUNDLE = (): ApiMetricsBundle => ({
 let memoryCache: ApiMetricsBundle | null = null;
 const listeners = new Set<(bundle: ApiMetricsBundle) => void>();
 
+/**
+ * Classifies an upstream API URL into a human-readable registry/provider name, host, and truncated path.
+ *
+ * @param rawUrl - Full upstream URL.
+ * @returns Provider label, lowercase hostname, and truncated path+query string.
+ */
 export function classifyApiProvider(rawUrl: string): {
   provider: string;
   host: string;
@@ -56,6 +62,11 @@ export function classifyApiProvider(rawUrl: string): {
   }
 }
 
+/**
+ * Loads the persisted {@link ApiMetricsBundle} from memory cache or `localStorage`.
+ *
+ * @returns Current {@link ApiMetricsBundle}.
+ */
 export function loadApiMetrics(): ApiMetricsBundle {
   if (memoryCache) return memoryCache;
   if (typeof localStorage === 'undefined') {
@@ -119,6 +130,12 @@ function persistAndNotify(bundle: ApiMetricsBundle, immediate = false) {
   }, 600);
 }
 
+/**
+ * Subscribes a listener to {@link ApiMetricsBundle} updates and immediately invokes it with the current bundle.
+ *
+ * @param cb - Listener callback.
+ * @returns Unsubscribe function.
+ */
 export function subscribeApiMetrics(cb: (bundle: ApiMetricsBundle) => void): () => void {
   listeners.add(cb);
   cb(loadApiMetrics());
@@ -127,10 +144,18 @@ export function subscribeApiMetrics(cb: (bundle: ApiMetricsBundle) => void): () 
   };
 }
 
+/**
+ * Resets all recorded API hit metrics in memory and `localStorage`, notifying subscribers immediately.
+ */
 export function clearApiMetrics(): void {
   persistAndNotify(EMPTY_BUNDLE(), true);
 }
 
+/**
+ * Records a single browser-side upstream API hit, updating recent logs, daily buckets, and provider stats.
+ *
+ * @param params - Hit metadata (`url`, `method`, `transport`, `status`, `durationMs`).
+ */
 export function recordApiHit(params: {
   url: string;
   method: 'GET' | 'POST';

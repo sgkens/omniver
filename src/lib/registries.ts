@@ -1,5 +1,27 @@
-import { recordApiHit } from './apiMetrics.ts';
 import { getPackageArchiveMeta, upsertPackageArchive } from './historyArchive.ts';
+import {
+  addDaysIso,
+  cleanRepoUrl,
+  extractJsDelivrLatestVersion,
+  fromJsrNpmCompat,
+  inferRepoFromHomepage,
+  mapOsvSeverity,
+  normalizeJsScopeInput,
+  osvEcosystemForPkg,
+  parseJsDelivrTarget,
+  pickLatestComposerVersion,
+  sleepAbortable,
+  toJsrNpmCompat,
+  type JsDelivrPackageMeta as JsDelivrPackageResponse,
+  type OsvVulnRaw,
+} from './registries/helpers.ts';
+import {
+  fetchJsonDiagnostic,
+  fetchJsonWithTimeout,
+  fetchWithFallback,
+  postJsonWithFallback,
+} from './registries/http.ts';
+import { fetchODataEntries, type ODataPackageEntry } from './registries/odata.ts';
 import type {
   RepoHealth,
   SecurityAdvisory,
@@ -251,19 +273,7 @@ interface NuGetRegistrationIndex {
   }>;
 }
 
-interface ODataPackageEntry {
-  id: string;
-  version: string;
-  description?: string;
-  homepage?: string;
-  repository?: string;
-  downloadCount?: number;
-  versionDownloadCount?: number;
-  sizeKb?: number;
-  published?: string;
-  isLatest?: boolean;
-}
-
+/** Package search/discovery candidate returned by {@link discoverPackages}. */
 export interface DiscoveredPackage {
   name: string;
   ecosystem: Ecosystem;
@@ -275,6 +285,7 @@ export interface DiscoveredPackage {
   repository?: string;
 }
 
+/** Multi-registry availability and metadata probe returned by {@link lookupPackageMetadata}. */
 export interface PackageLookupResult {
   found: boolean;
   latestVersion?: string;
@@ -304,727 +315,13 @@ interface NpmLatestResponse {
   browser?: unknown;
 }
 
-interface JsDelivrPackageResponse {
-  tags?: { latest?: string };
-  versions?: Array<string | { version?: string }>;
-}
-
-function cleanRepoUrl(repo?: { url?: string } | string): string | undefined {
-  if (!repo) return undefined;
-  const raw = typeof repo === 'string' ? repo : repo.url;
-  if (!raw) return undefined;
-  return raw.replace(/^git\+/, '').replace(/\.git$/, '');
-}
-
-function inferRepoFromHomepage(url?: string): string | undefined {
-  if (!url) return undefined;
-  try {
-    const parsed = new URL(url.trim());
-    const host = parsed.hostname.toLowerCase();
-    const parts = parsed.pathname.split('/').filter(Boolean);
-    if ((host === 'github.com' || host === 'gitlab.com') && parts.length >= 2) {
-      return `https://${host}/${parts[0]}/${parts[1].replace(/\.git$/, '')}`;
-    }
-  } catch {
-    // ignore invalid URL
-  }
-  return undefined;
-}
-
-function parseJsDelivrTarget(raw: string): { type: 'npm' | 'gh'; target: string } {
-  const trimmed = raw.trim().replace(/^\/+/, '');
-  if (trimmed.startsWith('gh/')) {
-    return { type: 'gh', target: trimmed.slice(3).replace(/^\/+/, '') };
-  }
-  if (trimmed.startsWith('npm/')) {
-    return { type: 'npm', target: trimmed.slice(4).replace(/^\/+/, '') };
-  }
-  return { type: 'npm', target: trimmed };
-}
-
-function extractJsDelivrLatestVersion(meta: JsDelivrPackageResponse | null): string | undefined {
-  if (!meta) return undefined;
-  if (meta.tags?.latest) return meta.tags.latest;
-  const first = meta.versions?.[0];
-  if (!first) return undefined;
-  return typeof first === 'string' ? first : first.version;
-}
-
-function normalizeJsScopeInput(raw: string): string {
-  const t = raw.trim();
-  if (!t) return '';
-  if (t.startsWith('@') || t.startsWith('gh/') || t.startsWith('npm/') || !t.includes('/')) {
-    return t;
-  }
-  return `@${t}`;
-}
-
-function fromJsrNpmCompat(slug: string): string | null {
-  const t = slug.trim();
-  if (!t.startsWith('@jsr/') || !t.includes('__')) return null;
-  const rest = t.slice(5);
-  const idx = rest.indexOf('__');
-  if (idx <= 0) return null;
-  return `@${rest.slice(0, idx)}/${rest.slice(idx + 2)}`;
-}
-
-function toJsrNpmCompat(jsrSlug: string): string | null {
-  const trimmed = normalizeJsScopeInput(jsrSlug);
-  if (!trimmed.startsWith('@') || !trimmed.includes('/')) return null;
-  const [scope, name] = trimmed.slice(1).split('/');
-  if (!scope || !name) return null;
-  return `@jsr/${scope}__${name}`;
-}
-
-const CORS_BLOCKED_HOSTS = new Set<string>([
-  'community.chocolatey.org',
-  'www.powershellgallery.com',
-  'bestgems.org',
-  'pypistats.org',
-  'bundlephobia.com',
-]);
-
-let localProxyAvailable: boolean | null = null;
-
-function requiresBrowserProxy(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    const host = parsed.hostname.toLowerCase();
-    if (CORS_BLOCKED_HOSTS.has(host)) return true;
-    if (host === 'rubygems.org' && !parsed.pathname.startsWith('/api/v1/gems/')) {
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-const sleepMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function buildServerAuthHeaders(url: string, baseHeaders: Record<string, string>): Record<string, string> {
-  if (typeof window !== 'undefined') return baseHeaders;
-  const nodeEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
-  if (!nodeEnv) return baseHeaders;
-  try {
-    const parsed = new URL(url);
-    const host = parsed.hostname.toLowerCase();
-    const ghToken = (nodeEnv.GITHUB_TOKEN || '').trim();
-    if (host === 'api.github.com' && ghToken && !baseHeaders.Authorization) {
-      return { ...baseHeaders, Authorization: `Bearer ${ghToken}` };
-    }
-    const glToken = (nodeEnv.GITLAB_TOKEN || '').trim();
-    if (host === 'gitlab.com' && glToken && !baseHeaders['PRIVATE-TOKEN']) {
-      return { ...baseHeaders, 'PRIVATE-TOKEN': glToken };
-    }
-  } catch {
-    // ignore malformed URL
-  }
-  return baseHeaders;
-}
-
-async function fetchSingleAttempt(
-  url: string,
-  headers: Record<string, string>,
-  timeoutMs: number
-): Promise<Response | null> {
-  const reqHeaders = buildServerAuthHeaders(url, headers);
-  const maxAttempts = 3;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, { signal: controller.signal, headers: reqHeaders });
-      clearTimeout(timer);
-      if ((res.status === 429 || res.status === 503) && attempt < maxAttempts - 1) {
-        const retryAfterRaw = res.headers.get('retry-after');
-        const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) : NaN;
-        const backoffMs =
-          Number.isFinite(retryAfterSec) && retryAfterSec > 0
-            ? Math.min(8000, retryAfterSec * 1000)
-            : Math.min(4000, 400 * 2 ** attempt + Math.floor(Math.random() * 250));
-        await sleepMs(backoffMs);
-        continue;
-      }
-      return res;
-    } catch {
-      clearTimeout(timer);
-      if (attempt < maxAttempts - 1) {
-        await sleepMs(250 * (attempt + 1));
-        continue;
-      }
-      return null;
-    }
-  }
-  return null;
-}
-
-async function fetchWithFallback(
-  url: string,
-  acceptHeader = 'application/json, */*',
-  timeoutMs = 8000
-): Promise<Response | null> {
-  const isBrowser = typeof window !== 'undefined';
-
-  if (!isBrowser) {
-    return fetchSingleAttempt(
-      url,
-      {
-        Accept: acceptHeader,
-        'User-Agent': 'PkgPulse/1.0 (+https://pkgpulse.app)',
-      },
-      timeoutMs
-    );
-  }
-
-  const startedAt = performance.now();
-  const basePath =
-    typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
-      ? import.meta.env.BASE_URL
-      : '/';
-  const normalizedBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
-  const proxyPaths =
-    normalizedBase !== '/'
-      ? [`/api/proxy?url=${encodeURIComponent(url)}`, `${normalizedBase}api/proxy?url=${encodeURIComponent(url)}`]
-      : [`/api/proxy?url=${encodeURIComponent(url)}`];
-
-  const tryLocalProxy = async (): Promise<Response | null> => {
-    if (localProxyAvailable === false) return null;
-    let sawMissing = false;
-    for (const proxyUrl of proxyPaths) {
-      const res = await fetchSingleAttempt(proxyUrl, { Accept: acceptHeader }, timeoutMs);
-      if (!res) continue;
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (res.status === 404 || contentType.includes('text/html')) {
-        sawMissing = true;
-        continue;
-      }
-      localProxyAvailable = true;
-      return res;
-    }
-    if (sawMissing) {
-      localProxyAvailable = false;
-    }
-    return null;
-  };
-
-  const tryPublicCorsRelay = async (): Promise<Response | null> => {
-    const relays = [
-      `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
-      `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-    ];
-    for (const relayUrl of relays) {
-      const res = await fetchSingleAttempt(relayUrl, { Accept: acceptHeader }, timeoutMs);
-      if (res?.ok) return res;
-    }
-    return null;
-  };
-
-  if (requiresBrowserProxy(url)) {
-    const proxied = await tryLocalProxy();
-    if (proxied) {
-      recordApiHit({
-        url,
-        method: 'GET',
-        transport: 'local-proxy',
-        status: proxied.status,
-        durationMs: performance.now() - startedAt,
-      });
-      return proxied;
-    }
-    const relayed = await tryPublicCorsRelay();
-    recordApiHit({
-      url,
-      method: 'GET',
-      transport: 'cors-relay',
-      status: relayed?.status ?? 0,
-      durationMs: performance.now() - startedAt,
-    });
-    return relayed;
-  }
-
-  const direct = await fetchSingleAttempt(url, { Accept: acceptHeader }, timeoutMs);
-  if (direct) {
-    if (direct.ok || direct.status === 404 || direct.status === 400) {
-      recordApiHit({
-        url,
-        method: 'GET',
-        transport: 'direct',
-        status: direct.status,
-        durationMs: performance.now() - startedAt,
-      });
-      return direct;
-    }
-  }
-
-  const fallbackProxied = await tryLocalProxy();
-  if (fallbackProxied) {
-    recordApiHit({
-      url,
-      method: 'GET',
-      transport: 'local-proxy',
-      status: fallbackProxied.status,
-      durationMs: performance.now() - startedAt,
-    });
-    return fallbackProxied;
-  }
-
-  recordApiHit({
-    url,
-    method: 'GET',
-    transport: 'direct',
-    status: direct?.status ?? 0,
-    durationMs: performance.now() - startedAt,
-  });
-  return direct;
-}
-
-interface FetchDiagnosticResult<T> {
-  data: T | null;
-  status: number;
-  error?: string;
-}
-
-async function fetchJsonDiagnostic<T>(
-  url: string,
-  timeoutMs = 8000
-): Promise<FetchDiagnosticResult<T>> {
-  try {
-    const res = await fetchWithFallback(url, 'application/json', timeoutMs);
-    if (!res) return { data: null, status: 0, error: 'Network error or timeout' };
-    if (!res.ok) {
-      const label =
-        res.status === 429
-          ? 'Rate limited (429)'
-          : res.status >= 500
-            ? `Upstream HTTP ${res.status}`
-            : `HTTP ${res.status}`;
-      return { data: null, status: res.status, error: label };
-    }
-    return { data: (await res.json()) as T, status: res.status };
-  } catch {
-    return { data: null, status: 0, error: 'Invalid JSON or timeout' };
-  }
-}
-
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 8000): Promise<T | null> {
-  const res = await fetchJsonDiagnostic<T>(url, timeoutMs);
-  return res.data;
-}
-
-async function postJsonWithFallback<T>(
-  url: string,
-  payload: unknown,
-  timeoutMs = 7000
-): Promise<T | null> {
-  const isBrowser = typeof window !== 'undefined';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const startedAt = isBrowser ? performance.now() : 0;
-  try {
-    if (!isBrowser) {
-      const res = await fetch(url, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          'User-Agent': 'PkgPulse/1.0 (+https://pkgpulse.app)',
-        },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) return null;
-      return (await res.json()) as T;
-    }
-
-    // Direct POST (api.osv.dev supports browser CORS) with /api/proxy POST fallback
-    try {
-      const direct = await fetch(url, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (direct.ok) {
-        recordApiHit({
-          url,
-          method: 'POST',
-          transport: 'direct',
-          status: direct.status,
-          durationMs: performance.now() - startedAt,
-        });
-        return (await direct.json()) as T;
-      }
-    } catch {
-      // fall through to proxy
-    }
-
-    if (localProxyAvailable !== false) {
-      const basePath =
-        typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
-          ? import.meta.env.BASE_URL
-          : '/';
-      const normalizedBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
-      const proxyUrl =
-        normalizedBase !== '/'
-          ? `${normalizedBase}api/proxy?url=${encodeURIComponent(url)}`
-          : `/api/proxy?url=${encodeURIComponent(url)}`;
-      const proxied = await fetch(proxyUrl, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const ct = (proxied.headers.get('content-type') || '').toLowerCase();
-      const isHtmlFallback = ct.includes('text/html');
-      if (proxied.status === 404 || isHtmlFallback) {
-        localProxyAvailable = false;
-      }
-      recordApiHit({
-        url,
-        method: 'POST',
-        transport: 'local-proxy',
-        status: isHtmlFallback ? 404 : proxied.status,
-        durationMs: performance.now() - startedAt,
-      });
-      if (proxied.ok && !isHtmlFallback) return (await proxied.json()) as T;
-      return null;
-    }
-
-    recordApiHit({
-      url,
-      method: 'POST',
-      transport: 'direct',
-      status: 0,
-      durationMs: performance.now() - startedAt,
-    });
-    return null;
-  } catch {
-    if (isBrowser) {
-      recordApiHit({
-        url,
-        method: 'POST',
-        transport: 'direct',
-        status: 0,
-        durationMs: performance.now() - startedAt,
-      });
-    }
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function osvEcosystemForPkg(eco: Ecosystem): string | null {
-  switch (eco) {
-    case 'javascript':
-      return 'npm';
-    case 'python':
-      return 'PyPI';
-    case 'ruby':
-      return 'RubyGems';
-    case 'rust':
-      return 'crates.io';
-    case 'php':
-      return 'Packagist';
-    case 'dotnet':
-      return 'NuGet';
-    default:
-      return null;
-  }
-}
-
-interface OsvVulnRaw {
-  id?: string;
-  summary?: string;
-  details?: string;
-  database_specific?: { severity?: string };
-  severity?: Array<{ type?: string; score?: string }>;
-  affected?: Array<{
-    ranges?: Array<{
-      events?: Array<{ fixed?: string }>;
-    }>;
-  }>;
-  references?: Array<{ url?: string }>;
-}
-
-function mapOsvSeverity(v: OsvVulnRaw): SecurityAdvisory['severity'] {
-  const dbSev = v.database_specific?.severity?.toUpperCase();
-  if (dbSev === 'CRITICAL' || dbSev === 'HIGH' || dbSev === 'MODERATE' || dbSev === 'LOW') {
-    return dbSev;
-  }
-  if (dbSev === 'MEDIUM') return 'MODERATE';
-  return 'UNKNOWN';
-}
-
-function getXmlTagText(parent: Element, localName: string): string | undefined {
-  const byNs = parent.getElementsByTagNameNS('*', localName);
-  if (byNs.length > 0 && byNs[0]?.textContent) {
-    return byNs[0].textContent.trim();
-  }
-  const byTag = parent.getElementsByTagName(`d:${localName}`);
-  if (byTag.length > 0 && byTag[0]?.textContent) {
-    return byTag[0].textContent.trim();
-  }
-  const plain = parent.getElementsByTagName(localName);
-  if (plain.length > 0 && plain[0]?.textContent) {
-    return plain[0].textContent.trim();
-  }
-  return undefined;
-}
-
-function getDirectAtomChildText(parent: Element, localName: string): string | undefined {
-  for (let i = 0; i < parent.children.length; i++) {
-    const child = parent.children[i];
-    if (child && child.localName === localName && child.textContent?.trim()) {
-      return child.textContent.trim();
-    }
-  }
-  return undefined;
-}
-
-function sanitizeODataXmlFeed(rawXml: string): string {
-  const trimmed = rawXml.trim();
-  if (!trimmed.startsWith('<')) return trimmed;
-  // Chocolatey OData v2 Search() occasionally emits an unclosed `<link rel="next"><m:error>...`
-  // footer after valid `<entry>` nodes; trim after the last complete `</entry>` and close `</feed>`.
-  if (trimmed.includes('<entry>') || trimmed.includes('<entry ')) {
-    const lastEntryEnd = trimmed.lastIndexOf('</entry>');
-    if (lastEntryEnd >= 0 && !trimmed.includes('</feed>', lastEntryEnd)) {
-      return `${trimmed.slice(0, lastEntryEnd + '</entry>'.length)}</feed>`;
-    }
-  }
-  return trimmed;
-}
-
-function decodeXmlEntities(value: string): string {
-  return value
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
-}
-
-function extractRegexTag(block: string, tagPattern: string): string | undefined {
-  const match = block.match(new RegExp(`<${tagPattern}(?:\\s[^>]*)?>([\\s\\S]*?)</${tagPattern}>`, 'i'));
-  if (!match?.[1]) return undefined;
-  const cleaned = decodeXmlEntities(match[1].trim());
-  return cleaned || undefined;
-}
-
-function parseODataXmlWithRegex(xml: string): ODataPackageEntry[] {
-  const out: ODataPackageEntry[] = [];
-  const entryMatches = xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) ?? [];
-  for (const block of entryMatches) {
-    const atomId = extractRegexTag(block, 'id');
-    const atomIdMatch = atomId?.match(/Id='([^']+)'/i);
-    const id =
-      extractRegexTag(block, 'd:Id') ||
-      atomIdMatch?.[1] ||
-      extractRegexTag(block, 'title');
-    const version = extractRegexTag(block, 'd:Version') || extractRegexTag(block, 'Version');
-    if (!id || !version) continue;
-
-    const dlText = extractRegexTag(block, 'd:DownloadCount');
-    const verDlText = extractRegexTag(block, 'd:VersionDownloadCount');
-    const sizeText = extractRegexTag(block, 'd:PackageSize');
-    const pubText = extractRegexTag(block, 'd:Published');
-    const isLatestText = extractRegexTag(block, 'd:IsLatestVersion');
-    const dlNum = dlText ? Number(dlText) : NaN;
-    const verDlNum = verDlText ? Number(verDlText) : NaN;
-    const sizeNum = sizeText ? Number(sizeText) : NaN;
-
-    out.push({
-      id,
-      version,
-      description:
-        extractRegexTag(block, 'd:Summary') ||
-        extractRegexTag(block, 'summary') ||
-        extractRegexTag(block, 'd:Description'),
-      homepage:
-        extractRegexTag(block, 'd:ProjectUrl') || extractRegexTag(block, 'd:PackageProjectUrl'),
-      repository: cleanRepoUrl(
-        extractRegexTag(block, 'd:ProjectSourceUrl') || extractRegexTag(block, 'd:PackageSourceUrl')
-      ),
-      downloadCount: Number.isFinite(dlNum) && dlNum > 0 ? dlNum : undefined,
-      versionDownloadCount: Number.isFinite(verDlNum) && verDlNum > 0 ? verDlNum : undefined,
-      sizeKb: Number.isFinite(sizeNum) && sizeNum > 0 ? Math.max(1, Math.round(sizeNum / 1024)) : undefined,
-      published: pubText ? pubText.slice(0, 10) : undefined,
-      isLatest: isLatestText === 'true',
-    });
-  }
-  return out;
-}
-
-function normalizeODataJsonRecord(raw: Record<string, unknown>): ODataPackageEntry | null {
-  const id = String(raw.Id ?? raw.id ?? '').trim();
-  const version = String(raw.Version ?? raw.version ?? '').trim();
-  if (!id || !version) return null;
-  const dlRaw = raw.DownloadCount ?? raw.downloadCount;
-  const verDlRaw = raw.VersionDownloadCount ?? raw.versionDownloadCount;
-  const sizeRaw = raw.PackageSize ?? raw.packageSize;
-  const dlNum = typeof dlRaw === 'number' ? dlRaw : Number(dlRaw);
-  const verDlNum = typeof verDlRaw === 'number' ? verDlRaw : Number(verDlRaw);
-  const sizeNum = typeof sizeRaw === 'number' ? sizeRaw : Number(sizeRaw);
-  const rawRepo =
-    typeof raw.ProjectSourceUrl === 'string' && raw.ProjectSourceUrl.trim()
-      ? raw.ProjectSourceUrl.trim()
-      : typeof raw.PackageSourceUrl === 'string' && raw.PackageSourceUrl.trim()
-        ? raw.PackageSourceUrl.trim()
-        : undefined;
-  return {
-    id,
-    version,
-    description:
-      typeof raw.Summary === 'string' && raw.Summary.trim()
-        ? raw.Summary.trim()
-        : typeof raw.Description === 'string'
-          ? raw.Description.trim()
-          : undefined,
-    homepage:
-      typeof raw.ProjectUrl === 'string' && raw.ProjectUrl.trim()
-        ? raw.ProjectUrl.trim()
-        : typeof raw.PackageProjectUrl === 'string' && raw.PackageProjectUrl.trim()
-          ? raw.PackageProjectUrl.trim()
-          : undefined,
-    repository: cleanRepoUrl(rawRepo),
-    downloadCount: Number.isFinite(dlNum) && dlNum > 0 ? dlNum : undefined,
-    versionDownloadCount: Number.isFinite(verDlNum) && verDlNum > 0 ? verDlNum : undefined,
-    sizeKb: Number.isFinite(sizeNum) && sizeNum > 0 ? Math.max(1, Math.round(sizeNum / 1024)) : undefined,
-    published: typeof raw.Published === 'string' ? raw.Published.slice(0, 10) : undefined,
-    isLatest: Boolean(raw.IsLatestVersion),
-  };
-}
-
-async function fetchODataEntries(url: string, timeoutMs = 8000): Promise<ODataPackageEntry[]> {
-  try {
-    const res = await fetchWithFallback(
-      url,
-      'application/atom+xml, application/xml, text/xml, */*',
-      timeoutMs
-    );
-    if (!res?.ok) return [];
-    const text = await res.text();
-    const trimmed = text.trim();
-    if (!trimmed) return [];
-
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      const parsed = JSON.parse(trimmed) as {
-        d?: { results?: Array<Record<string, unknown>> } | Array<Record<string, unknown>> | Record<string, unknown>;
-        value?: Array<Record<string, unknown>>;
-      };
-      let list: Array<Record<string, unknown>> = [];
-      if (Array.isArray(parsed)) {
-        list = parsed;
-      } else if (Array.isArray(parsed.value)) {
-        list = parsed.value;
-      } else if (Array.isArray(parsed.d)) {
-        list = parsed.d;
-      } else if (parsed.d && typeof parsed.d === 'object' && 'results' in parsed.d && Array.isArray(parsed.d.results)) {
-        list = parsed.d.results;
-      } else if (parsed.d && typeof parsed.d === 'object') {
-        list = [parsed.d as Record<string, unknown>];
-      }
-      return list
-        .map(normalizeODataJsonRecord)
-        .filter((item): item is ODataPackageEntry => item !== null);
-    }
-
-    if (trimmed.startsWith('<')) {
-      const sanitized = sanitizeODataXmlFeed(trimmed);
-      if (typeof DOMParser !== 'undefined') {
-        const doc = new DOMParser().parseFromString(sanitized, 'text/xml');
-        const entries = Array.from(doc.getElementsByTagName('entry'));
-        if (entries.length > 0) {
-          const out: ODataPackageEntry[] = [];
-          for (const entry of entries) {
-            const atomId = getDirectAtomChildText(entry, 'id');
-            const atomIdMatch = atomId?.match(/Id='([^']+)'/i);
-            const id =
-              getXmlTagText(entry, 'Id') ||
-              atomIdMatch?.[1] ||
-              getDirectAtomChildText(entry, 'title');
-            const version = getXmlTagText(entry, 'Version');
-            if (!id || !version) continue;
-            const dlText = getXmlTagText(entry, 'DownloadCount');
-            const verDlText = getXmlTagText(entry, 'VersionDownloadCount');
-            const sizeText = getXmlTagText(entry, 'PackageSize');
-            const pubText = getXmlTagText(entry, 'Published');
-            const isLatestText = getXmlTagText(entry, 'IsLatestVersion');
-            const dlNum = dlText ? Number(dlText) : NaN;
-            const verDlNum = verDlText ? Number(verDlText) : NaN;
-            const sizeNum = sizeText ? Number(sizeText) : NaN;
-            out.push({
-              id,
-              version,
-              description:
-                getXmlTagText(entry, 'Summary') ||
-                getDirectAtomChildText(entry, 'summary') ||
-                getXmlTagText(entry, 'Description'),
-              homepage: getXmlTagText(entry, 'ProjectUrl') || getXmlTagText(entry, 'PackageProjectUrl'),
-              repository: cleanRepoUrl(
-                getXmlTagText(entry, 'ProjectSourceUrl') || getXmlTagText(entry, 'PackageSourceUrl')
-              ),
-              downloadCount: Number.isFinite(dlNum) && dlNum > 0 ? dlNum : undefined,
-              versionDownloadCount: Number.isFinite(verDlNum) && verDlNum > 0 ? verDlNum : undefined,
-              sizeKb: Number.isFinite(sizeNum) && sizeNum > 0 ? Math.max(1, Math.round(sizeNum / 1024)) : undefined,
-              published: pubText ? pubText.slice(0, 10) : undefined,
-              isLatest: isLatestText === 'true',
-            });
-          }
-          if (out.length > 0) return out;
-        }
-      }
-      return parseODataXmlWithRegex(sanitized);
-    }
-
-    return [];
-  } catch {
-    return [];
-  }
-}
-
-function pickLatestComposerVersion(
-  versions?: Record<
-    string,
-    { version?: string; time?: string; homepage?: string; license?: string | string[]; source?: { url?: string } }
-  >
-): {
-  version?: string;
-  homepage?: string;
-  repository?: string;
-  license?: string;
-  entries: Array<{ version: string; date: string }>;
-} {
-  if (!versions) return { entries: [] };
-  const all = Object.values(versions)
-    .filter((v) => v.version && v.time)
-    .map((v) => ({
-      version: v.version!.replace(/^v/, ''),
-      rawVersion: v.version!,
-      date: v.time!.slice(0, 10),
-      time: v.time!,
-      homepage: v.homepage,
-      license: Array.isArray(v.license) ? v.license[0] : v.license,
-      repository: cleanRepoUrl(v.source?.url),
-      isDev: /dev/i.test(v.version!),
-    }))
-    .sort((a, b) => b.time.localeCompare(a.time));
-
-  const stable = all.filter((v) => !v.isDev);
-  const chosen = stable.length > 0 ? stable : all;
-  const top = chosen[0];
-  return {
-    version: top?.version,
-    homepage: top?.homepage,
-    repository: top?.repository,
-    license: top?.license,
-    entries: chosen.slice(0, 8).map((v) => ({ version: v.version, date: v.date })),
-  };
-}
-
+/**
+ * Probes relevant ecosystem registries to check package existence and retrieve basic metadata.
+ *
+ * @param name - Package name or slug.
+ * @param ecosystem - Target {@link Ecosystem}.
+ * @returns {@link PackageLookupResult} with per-channel availability flags.
+ */
 export async function lookupPackageMetadata(
   rawName: string,
   ecosystem: Ecosystem = 'javascript',
@@ -1276,6 +573,13 @@ export async function lookupPackageMetadata(
   };
 }
 
+/**
+ * Searches ecosystem registries for packages matching `query` (or a scope/prefix).
+ *
+ * @param query - Search term or scope prefix.
+ * @param ecosystem - Target {@link Ecosystem} (or `'all'` / `'auto'`).
+ * @returns List of {@link DiscoveredPackage} candidates.
+ */
 export async function discoverPackages(
   query: string,
   source: 'npm' | 'jsr' | 'rubygems' | 'pypi' | 'cargo' | 'composer' | 'nuget' | 'choco' | 'psgallery'
@@ -1531,6 +835,12 @@ export async function discoverPackages(
     }));
 }
 
+/**
+ * Constructs a new {@link PackageRecord} from a {@link DiscoveredPackage} search result.
+ *
+ * @param item - Discovered package candidate.
+ * @returns Initialized {@link PackageRecord}.
+ */
 export function buildPackageRecordFromDiscovery(item: DiscoveredPackage): PackageRecord {
   const today = new Date().toISOString().slice(0, 10);
   const isJsSource = item.source === 'npm' || item.source === 'jsr';
@@ -1587,6 +897,14 @@ export function buildPackageRecordFromDiscovery(item: DiscoveredPackage): Packag
   };
 }
 
+/**
+ * Executes an async worker over `items` with a bounded concurrency pool while preserving output order.
+ *
+ * @param items - Input items to process.
+ * @param concurrency - Maximum concurrent workers.
+ * @param worker - Async worker function receiving each item and its index.
+ * @returns Array of worker results in input order.
+ */
 export async function runWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -1609,6 +927,14 @@ export async function runWithConcurrency<T, R>(
   return results;
 }
 
+/**
+ * Syncs multiple packages concurrently via {@link syncPackageLive}, reporting progress after each item.
+ *
+ * @param packages - Packages to refresh.
+ * @param concurrency - Maximum concurrent package syncs (defaults to `4`).
+ * @param onProgress - Optional callback invoked as each package finishes.
+ * @returns Updated {@link PackageRecord} array.
+ */
 export async function syncPackagesWithPool(
   targets: PackageRecord[],
   concurrency = 4,
@@ -1623,6 +949,13 @@ export async function syncPackagesWithPool(
   });
 }
 
+/**
+ * Fetches live download telemetry, version metadata, repository health, and OSV security advisories
+ * for a single {@link PackageRecord} across its configured channels.
+ *
+ * @param pkg - Existing {@link PackageRecord}.
+ * @returns Updated and sanitized {@link PackageRecord}.
+ */
 export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord> {
   const incomingDays = new Map<string, Partial<DailyMetricPoint>>();
   const newReleases: ReleaseEntry[] = [...pkg.releases];
@@ -3248,30 +2581,6 @@ export interface NpmBackfillResult {
   daysAdded: number;
   completed: boolean;
   stoppedReason?: 'aborted' | 'rate-limited' | 'no-npm-channel' | 'up-to-date';
-}
-
-function addDaysIso(isoDate: string, deltaDays: number): string {
-  const ms = Date.parse(`${isoDate}T00:00:00Z`);
-  if (!Number.isFinite(ms)) return isoDate;
-  return new Date(ms + deltaDays * 86400000).toISOString().slice(0, 10);
-}
-
-function sleepAbortable(ms: number, signal?: AbortSignal): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (signal?.aborted) {
-      resolve(false);
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve(true);
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve(false);
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
 }
 
 const NPM_STATS_EPOCH = '2015-01-10';

@@ -1,3 +1,9 @@
+/**
+ * Shared TypeScript domain types for PkgPulse ecosystems, registry channels,
+ * daily/monthly telemetry series, health scorecards, alerts, and storage payloads.
+ */
+
+/** Supported package ecosystems tracked by PkgPulse. */
 export type Ecosystem =
   | 'javascript'
   | 'ruby'

@@ -80,6 +80,11 @@ const WRITE_TOKEN_STORAGE_KEY = 'pkgpulse_write_token';
 let serverWriteToken: string | null =
   typeof window !== 'undefined' ? window.sessionStorage?.getItem(WRITE_TOKEN_STORAGE_KEY) || null : null;
 
+/**
+ * Stores or clears the `PKGPULSE_WRITE_TOKEN` bearer secret in `localStorage` for server writes.
+ *
+ * @param token - Write token string, or `null` to clear.
+ */
 export function setServerWriteToken(token: string | null): void {
   const clean = token && token.trim() ? token.trim() : null;
   serverWriteToken = clean;
@@ -89,14 +94,29 @@ export function setServerWriteToken(token: string | null): void {
   }
 }
 
+/**
+ * Retrieves the currently stored server write token from `localStorage`.
+ *
+ * @returns Write token string, or `''` if unset.
+ */
 export function getServerWriteToken(): string {
   return serverWriteToken ?? '';
 }
 
+/**
+ * Returns metadata about the currently active storage backend (`indexeddb` vs `server`).
+ *
+ * @returns Active {@link StorageBackendInfo}.
+ */
 export function getActiveStorageBackend(): StorageBackendInfo {
   return activeBackend;
 }
 
+/**
+ * Returns pagination state for server-backed package lists.
+ *
+ * @returns Object with `paginated` flag and `totalCount`.
+ */
 export function getServerPaginationMeta(): { paginated: boolean; totalCount: number } {
   return { ...serverPaginationMeta };
 }
@@ -126,6 +146,12 @@ function toBackendInfo(health?: ServerHealthPayload | null): StorageBackendInfo 
   return { ...FALLBACK_BACKEND };
 }
 
+/**
+ * Probes `/api/storage/health` to determine if a server-side database backend is available.
+ *
+ * @param force - Bypass cached probe result when `true`.
+ * @returns Resolved {@link StorageBackendInfo}.
+ */
 export async function probeServerStorage(force = false): Promise<StorageBackendInfo> {
   if (typeof window === 'undefined') {
     activeBackend = { ...FALLBACK_BACKEND };
@@ -163,11 +189,19 @@ export async function probeServerStorage(force = false): Promise<StorageBackendI
   return serverProbePromise;
 }
 
+/**
+ * Convenience helper returning `true` when the active storage backend is a server database.
+ */
 export async function isServerStorageAvailable(): Promise<boolean> {
   const info = await probeServerStorage();
   return info.mode === 'server';
 }
 
+/**
+ * Opens (and upgrades if needed) the browser IndexedDB `pkgpulse-db` database.
+ *
+ * @returns Open {@link IDBDatabase} instance.
+ */
 export function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -240,6 +274,11 @@ async function purgePackagesArchiveLocal(packageIds: string[]): Promise<void> {
   }
 }
 
+/**
+ * Removes cold daily, monthly, and metadata archive entries for the specified package IDs.
+ *
+ * @param packageIds - Package IDs to purge.
+ */
 export async function purgePackagesArchive(packageIds: string[]): Promise<void> {
   await purgePackagesArchiveLocal(packageIds);
   if (packageIds.length > 0 && (await isServerStorageAvailable())) {
@@ -274,6 +313,9 @@ async function clearAllArchiveStoresLocal(): Promise<void> {
   }
 }
 
+/**
+ * Clears all cold daily, monthly, and metadata archive stores in the active backend.
+ */
 export async function clearAllArchiveStores(): Promise<void> {
   await clearAllArchiveStoresLocal();
   if (await isServerStorageAvailable()) {
@@ -372,6 +414,11 @@ async function fetchStaticSeedSnapshot(): Promise<PackageRecord[]> {
   return [];
 }
 
+/**
+ * Loads tracked packages from the server database or IndexedDB, seeding from `snapshot.json` on first run.
+ *
+ * @returns Array of sanitized {@link PackageRecord} items.
+ */
 export async function loadPackagesFromStorage(): Promise<PackageRecord[]> {
   if (typeof window !== 'undefined' && navigator.onLine !== false) {
     try {
@@ -450,6 +497,11 @@ export async function loadPackagesFromStorage(): Promise<PackageRecord[]> {
   return seeded;
 }
 
+/**
+ * Replaces the full list of persisted packages in the active storage backend.
+ *
+ * @param packages - Complete package list to persist.
+ */
 export async function saveAllPackagesToStorage(packages: PackageRecord[]): Promise<void> {
   await savePackagesLocalMirror(packages);
   if (await isServerStorageAvailable()) {
@@ -465,6 +517,11 @@ export async function saveAllPackagesToStorage(packages: PackageRecord[]): Promi
   }
 }
 
+/**
+ * Upserts a batch of packages into the active storage backend.
+ *
+ * @param packages - Packages to insert or update.
+ */
 export async function upsertPackagesBatchInStorage(packages: PackageRecord[]): Promise<void> {
   if (packages.length === 0) return;
   const localAll = await loadLocalPackagesOnly();
@@ -491,6 +548,12 @@ export async function upsertPackagesBatchInStorage(packages: PackageRecord[]): P
   }
 }
 
+/**
+ * Triggers a background sync job on the server via `POST /api/sync/start`.
+ *
+ * @param options - Optional package IDs, stale window, concurrency, and delay.
+ * @returns Initial {@link ServerSyncStatusInfo}, or `null` if unavailable.
+ */
 export async function startServerBackgroundSync(options: {
   packageIds?: string[];
   staleHours?: number;
@@ -511,6 +574,11 @@ export async function startServerBackgroundSync(options: {
   }
 }
 
+/**
+ * Polls `GET /api/sync/status` for the active server background sync job.
+ *
+ * @returns Current {@link ServerSyncStatusInfo}, or `null` if unavailable.
+ */
 export async function getServerBackgroundSyncStatus(): Promise<ServerSyncStatusInfo | null> {
   if (!(await isServerStorageAvailable())) return null;
   try {
@@ -522,6 +590,11 @@ export async function getServerBackgroundSyncStatus(): Promise<ServerSyncStatusI
   }
 }
 
+/**
+ * Requests cancellation of the active server background sync job via `POST /api/sync/cancel`.
+ *
+ * @returns Updated {@link ServerSyncStatusInfo}, or `null` if unavailable.
+ */
 export async function cancelServerBackgroundSync(): Promise<ServerSyncStatusInfo | null> {
   if (!(await isServerStorageAvailable())) return null;
   try {
@@ -536,6 +609,12 @@ export async function cancelServerBackgroundSync(): Promise<ServerSyncStatusInfo
   }
 }
 
+/**
+ * Updates the server auto-sync schedule interval via `POST /api/sync/schedule`.
+ *
+ * @param intervalHours - Sync interval in hours (`0` to disable).
+ * @returns `true` if the server accepted the schedule update.
+ */
 export async function updateServerSyncSchedule(intervalHours: number): Promise<boolean> {
   if (!(await isServerStorageAvailable())) return false;
   try {
@@ -550,6 +629,12 @@ export async function updateServerSyncSchedule(intervalHours: number): Promise<b
   }
 }
 
+/**
+ * Triggers a test/manual webhook alert dispatch via `POST /api/alerts/test`.
+ *
+ * @param webhookUrl - Optional webhook URL override.
+ * @returns Dispatch summary, or `null` on failure.
+ */
 export async function testServerWebhookAlerts(
   webhookUrl: string
 ): Promise<{ evaluated: number; dispatched: number } | null> {
@@ -567,6 +652,12 @@ export async function testServerWebhookAlerts(
   }
 }
 
+/**
+ * Fetches full detail (including `dailySeries`) for a single package from `GET /api/packages/:id`.
+ *
+ * @param id - Package ID.
+ * @returns Full {@link PackageRecord}, or `null` if not found.
+ */
 export async function fetchPackageDetailFromServer(id: string): Promise<PackageRecord | null> {
   if (!(await isServerStorageAvailable())) return null;
   try {
@@ -581,6 +672,12 @@ export async function fetchPackageDetailFromServer(id: string): Promise<PackageR
   }
 }
 
+/**
+ * Queries a paginated, filtered page of packages from `GET /api/packages`.
+ *
+ * @param params - Search, ecosystem, scope, sort, and pagination parameters.
+ * @returns Page items, total count, and pagination offset/limit.
+ */
 export async function queryServerPackagesPage(params: {
   limit?: number;
   offset?: number;
@@ -626,6 +723,11 @@ export async function queryServerPackagesPage(params: {
   }
 }
 
+/**
+ * Inserts or updates a single {@link PackageRecord} in the active storage backend.
+ *
+ * @param pkg - Package record to upsert.
+ */
 export async function upsertPackageInStorage(pkg: PackageRecord): Promise<void> {
   const localAll = await loadLocalPackagesOnly();
   const idx = localAll.findIndex((p) => p.id === pkg.id);
@@ -649,6 +751,11 @@ export async function upsertPackageInStorage(pkg: PackageRecord): Promise<void> 
   }
 }
 
+/**
+ * Deletes a package and its archive history by ID from the active storage backend.
+ *
+ * @param id - Package ID to remove.
+ */
 export async function deletePackageFromStorage(id: string): Promise<void> {
   const localAll = await loadLocalPackagesOnly();
   const filtered = localAll.filter((p) => p.id !== id);
@@ -717,6 +824,11 @@ async function saveSettingsLocalMirror(settings: AppSettings): Promise<void> {
   }
 }
 
+/**
+ * Loads {@link AppSettings} from the server database or IndexedDB, falling back to defaults.
+ *
+ * @returns Resolved {@link AppSettings}.
+ */
 export async function loadSettings(): Promise<AppSettings> {
   if (await isServerStorageAvailable()) {
     try {
@@ -737,6 +849,11 @@ export async function loadSettings(): Promise<AppSettings> {
   return loadLocalSettingsOnly();
 }
 
+/**
+ * Persists {@link AppSettings} to the server database or IndexedDB.
+ *
+ * @param settings - Updated application settings.
+ */
 export async function saveSettings(settings: AppSettings): Promise<void> {
   await saveSettingsLocalMirror(settings);
   if (await isServerStorageAvailable()) {
@@ -752,6 +869,11 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   }
 }
 
+/**
+ * Computes a {@link StorageBreakdown} estimate across hot packages, cold daily, and monthly archive stores.
+ *
+ * @returns Detailed {@link StorageBreakdown}.
+ */
 export async function estimateStorageBreakdown(): Promise<StorageBreakdown> {
   if (await isServerStorageAvailable()) {
     try {
@@ -856,6 +978,11 @@ export async function estimateStorageBreakdown(): Promise<StorageBreakdown> {
   };
 }
 
+/**
+ * Returns total estimated storage usage in KB and total tracked package count.
+ *
+ * @returns `{ usedKb, packageCount }`.
+ */
 export async function estimateStorageBytes(): Promise<{ usedKb: number; packageCount: number }> {
   const b = await estimateStorageBreakdown();
   return { usedKb: b.usedKb, packageCount: b.packageCount };
