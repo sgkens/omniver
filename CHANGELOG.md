@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+<!-- rivet:changelog:start -->
+
+### Changed
+
+- Sync Postgres, auth, and Bun runtime settings across env, Docker, K8s, and CI. ([052c5cc](https://github.com/sgkens/pkgpulse/commit/052c5cc5080ce7c5fc0c71c411ec307a55491339) — @sgkens)
+- V0.2.2 — modularize registries, add JSDoc, expand test coverage & Codecov config. ([8fd9b8a](https://github.com/sgkens/pkgpulse/commit/8fd9b8af73a03a5175b3586898d1148a9fa0db03) — @sgkens)
+
+### Fixed
+
+- Set GH_REPO for GitHub Release step without checkout. ([4499d1c](https://github.com/sgkens/pkgpulse/commit/4499d1cc324e4b6535abcce410704cda58448926) — @sgkens)
+
+<!-- rivet:changelog:end -->
+
+## [0.2.1-release]
+
+> 2026-12-10
+
+### Changed
+
+- Update readme and readme docker with markdown shield.io badges. ([8ccee4a](https://github.com/sgkens/pkgpulse/commit/8ccee4af6ba8af8d29b6fd09793373a1071b2ab7) — @sgkens)
+- Add mit license file. ([ea00c4f](https://github.com/sgkens/pkgpulse/commit/ea00c4faf152ca56e2622f9d71da55b0bddf7c01) — @sgkens)
+- Update package.json. ([95b3f92](https://github.com/sgkens/pkgpulse/commit/95b3f926052f57801c063210ef093153f71796c8) — @sgkens)
+
+### Fixed
+
+- Run frontend builder stage on BUILDPLATFORM to avoid QEMU timeout. ([82a45cf](https://github.com/sgkens/pkgpulse/commit/82a45cfef3e67b197d1f01db2c3e9e8ab43551c3) — @sgkens)
+- Sanitize GITHUB_REF_NAME when packaging dist archive. ([4a2707b](https://github.com/sgkens/pkgpulse/commit/4a2707b48cf9716ada1ee2ce9698a31a0345b42c) — @sgkens)
+- Map secrets to env before evaluating in if conditions. ([c35cc56](https://github.com/sgkens/pkgpulse/commit/c35cc562e17eb75b3fdc20e1e828e6307dc4050c) — @sgkens)
+
+## [0.2.0-release]
+
+> 2026-12-10
+
+### Added
+
+- Add full-width app shell, drawer expand, registry colors, and settings popover. ([099b935](https://github.com/sgkens/pkgpulse/commit/099b935db598174fe7f0434aa6a360cf5495d8af) — @sgkens)
+- Add Elixir, Linux, GH/GL Packages, Docker Hub, and VS Code/Open VSX. ([8cbe287](https://github.com/sgkens/pkgpulse/commit/8cbe287f5fe2fb2d45565a675fbc9f38c049c5a4) — @sgkens)
+- Add webhook alerts, cron scheduler, and optional RBAC auth. ([32446dd](https://github.com/sgkens/pkgpulse/commit/32446dd40661170cbdb15314c6d7096fc111b36f) — @sgkens)
+
+### Changed
+
+- Add Codecov LCOV coverage publishing. ([a6a1cb4](https://github.com/sgkens/pkgpulse/commit/a6a1cb4e504b21db01188bf4ba015ffff8360e93) — @sgkens)
+- Switch server, CI, tests, and Docker image to Bun. ([29fdf00](https://github.com/sgkens/pkgpulse/commit/29fdf007fc13b9a6935032d569c392bacd43804a) — @sgkens)
+- Add centered R2 logo and shields.io badges. ([1011428](https://github.com/sgkens/pkgpulse/commit/101142807919973dc9e5f058215f19a01f8c183f) — @sgkens)
+- Extract standalone public/pkgpulse.svg asset. ([cec67da](https://github.com/sgkens/pkgpulse/commit/cec67dade4ec80c33d28089b3ab918fcba8b3d36) — @sgkens)
+- Add README-DOCKER.md for Docker Hub image. ([488b692](https://github.com/sgkens/pkgpulse/commit/488b692dc1f6225980f935fb55b564c78210624c) — @sgkens)
+- Add unit and API integration tests and update devtracker. ([a1dd94c](https://github.com/sgkens/pkgpulse/commit/a1dd94cac486bb9dc5bc06c1075d27668ab584bd) — @sgkens)
+- Add modular GitHub Actions DockerHub release pipeline. ([57ba5d8](https://github.com/sgkens/pkgpulse/commit/57ba5d80ca67e2bbf6a815b99bc5218bfa02b936) — @sgkens)
+- Initial PkgPulse repo setup with Docker, K8s, and scale architecture. ([b586f35](https://github.com/sgkens/pkgpulse/commit/b586f356274a71d1fddcd37ff8f2f24fc499a674) — @sgkens)
