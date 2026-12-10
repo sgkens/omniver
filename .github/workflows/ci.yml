@@ -54,7 +54,9 @@ jobs:
       - name: Package dist archive
         run: |
           mkdir -p release-artifacts
-          tar -czf "release-artifacts/pkgpulse-${GITHUB_REF_NAME:-dev}-dist.tar.gz" -C dist .
+          SAFE_REF="${GITHUB_REF_NAME:-dev}"
+          SAFE_REF="${SAFE_REF//\//-}"
+          tar -czf "release-artifacts/pkgpulse-${SAFE_REF}-dist.tar.gz" -C dist .
       - uses: actions/upload-artifact@v4
         with:
           name: release-package
