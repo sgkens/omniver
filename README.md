@@ -1,17 +1,16 @@
-<div align="center">
-  <img src="https://bucket.s3.silvercottage.dev/logos/pkgpulse/dist/svg/pkgpulse-original.svg" alt="PkgPulse Logo" width="96" height="96" />
-  <h1>PkgPulse</h1>
-  <p><strong>Multi-ecosystem package telemetry, release tracking, security advisory auditing, and multi-year analytics dashboard.</strong></p>
+ <div align="center">
+    <img src="https://bucket.s3.silvercottage.dev/logos/pkgpulse/dist/svg/pkgpulse-original.svg" alt="PkgPulse Logo" width="96" height="96" />
+    <h1>PkgPulse</h1>
+    <p><strong>Multi-ecosystem package telemetry, release tracking, security advisory auditing, and multi-year analytics dashboard.</strong></p>
 
-  <p>
-    <a href="https://github.com/sgkens/pkgpulse/blob/main/LICENSE"><img src="https://img.shields.io/github/license/sgkens/pkgpulse?style=flat-square" alt="License" /></a>
-    <a href="https://github.com/sgkens/pkgpulse/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/sgkens/pkgpulse/ci.yml?branch=main&style=flat-square&label=build" alt="Build Status" /></a>
-    <a href="https://codecov.io/gh/sgkens/pkgpulse"><img src="https://img.shields.io/codecov/c/github/sgkens/pkgpulse?style=flat-square" alt="Codecov" /></a>
-    <a href="https://github.com/sgkens/pkgpulse/releases"><img src="https://img.shields.io/github/v/release/sgkens/pkgpulse?style=flat-square" alt="GitHub Release" /></a>
-    <a href="https://github.com/sgkens/pkgpulse/tags"><img src="https://img.shields.io/github/v/tag/sgkens/pkgpulse?style=flat-square" alt="GitHub Tags" /></a>
-    <a href="https://hub.docker.com/r/sgkens/pkgpulse"><img src="https://img.shields.io/docker/v/sgkens/pkgpulse?sort=semver&style=flat-square&label=docker" alt="Docker Version" /></a>
-    <a href="https://hub.docker.com/r/sgkens/pkgpulse"><img src="https://img.shields.io/docker/pulls/sgkens/pkgpulse?style=flat-square" alt="Docker Pulls" /></a>
-  </p>
+[![License](https://img.shields.io/github/license/sgkens/pkgpulse?style=flat-square)](https://github.com/sgkens/pkgpulse/blob/main/LICENSE)
+[![BuildStatus](https://img.shields.io/github/actions/workflow/status/sgkens/pkgpulse/ci.yml?branch=main&style=flat-square&label=build)](https://github.com/sgkens/pkgpulse/actions/workflows/ci.yml)
+[![Codecov](https://img.shields.io/codecov/c/github/sgkens/pkgpulse?style=flat-square)](https://codecov.io/gh/sgkens/pkgpulse)
+[![GitHubRelease](https://img.shields.io/github/v/release/sgkens/pkgpulse?style=flat-square)](https://github.com/sgkens/pkgpulse/releases)
+[![GitHub Tags](https://img.shields.io/github/v/tag/sgkens/pkgpulse?style=flat-square)](https://github.com/sgkens/pkgpulse/tags)
+[![DockerVersion](https://img.shields.io/docker/v/sgkens/pkgpulse?sort=semver&style=flat-square&label=docker)](https://hub.docker.com/r/sgkens/pkgpulse)
+[![Docker Pulls](https://img.shields.io/docker/pulls/sgkens/pkgpulse?style=flat-square)](https://hub.docker.com/r/sgkens/pkgpulse)
+
 </div>
 
 PkgPulse tracks download volume, CDN hits, version adoption, repository health, security advisories, and release history across **8 package ecosystems** — running either as a **full-stack self-hosted app** (`server.ts` + SQLite / Turso / PostgreSQL) or as a **zero-backend static PWA** on GitHub Pages / GitLab Pages backed by browser IndexedDB.
@@ -20,16 +19,16 @@ PkgPulse tracks download volume, CDN hits, version adoption, repository health, 
 
 ## Supported Ecosystems & Data Sources
 
-| Ecosystem | Primary Registry & Stats API | Secondary / Enrichment Sources | Historical Lookback |
-| :--- | :--- | :--- | :--- |
-| **JavaScript** | `api.npmjs.org`, `registry.npmjs.org`, `jsr.io` | jsDelivr CDN, UMD/unpkg, Bundlephobia, OSV.dev, GitHub/GitLab | `540d` single-call + on-demand backfill to `2015-01-10` (jsDelivr `?period=all`) |
-| **Python** | `pypi.org`, `pypistats.org` | OSV.dev, GitHub/GitLab | Up to ~180 days (PyPIStats API retention) |
-| **RubyGems** | `rubygems.org`, `bestgems.org` | Per-version downloads, OSV.dev, GitHub/GitLab | Full daily history back to `2013` (BestGems) |
-| **Cargo (Rust)** | `crates.io` | Per-version downloads, OSV.dev, GitHub/GitLab | `90d` daily rolling window (Crates.io API limit) |
-| **Composer (PHP)** | `repo.packagist.org`, `packagist.org` | OSV.dev, GitHub/GitLab | Monthly/total counters + growing daily snapshots |
-| **NuGet (.NET)** | `api.nuget.org`, `azuresearch-usnc.nuget.org` | Per-version downloads, OSV.dev, GitHub/GitLab | Lifetime cumulative + delta tracking over time |
-| **Chocolatey** | `community.chocolatey.org` (OData) | GitHub/GitLab | Lifetime cumulative + delta tracking over time |
-| **PowerShell Gallery** | `www.powershellgallery.com` (OData) | GitHub/GitLab | Lifetime cumulative + delta tracking over time |
+| Ecosystem              | Primary Registry & Stats API                    | Secondary / Enrichment Sources                                | Historical Lookback                                                              |
+| :--------------------- | :---------------------------------------------- | :------------------------------------------------------------ | :------------------------------------------------------------------------------- |
+| **JavaScript**         | `api.npmjs.org`, `registry.npmjs.org`, `jsr.io` | jsDelivr CDN, UMD/unpkg, Bundlephobia, OSV.dev, GitHub/GitLab | `540d` single-call + on-demand backfill to `2015-01-10` (jsDelivr `?period=all`) |
+| **Python**             | `pypi.org`, `pypistats.org`                     | OSV.dev, GitHub/GitLab                                        | Up to ~180 days (PyPIStats API retention)                                        |
+| **RubyGems**           | `rubygems.org`, `bestgems.org`                  | Per-version downloads, OSV.dev, GitHub/GitLab                 | Full daily history back to `2013` (BestGems)                                     |
+| **Cargo (Rust)**       | `crates.io`                                     | Per-version downloads, OSV.dev, GitHub/GitLab                 | `90d` daily rolling window (Crates.io API limit)                                 |
+| **Composer (PHP)**     | `repo.packagist.org`, `packagist.org`           | OSV.dev, GitHub/GitLab                                        | Monthly/total counters + growing daily snapshots                                 |
+| **NuGet (.NET)**       | `api.nuget.org`, `azuresearch-usnc.nuget.org`   | Per-version downloads, OSV.dev, GitHub/GitLab                 | Lifetime cumulative + delta tracking over time                                   |
+| **Chocolatey**         | `community.chocolatey.org` (OData)              | GitHub/GitLab                                                 | Lifetime cumulative + delta tracking over time                                   |
+| **PowerShell Gallery** | `www.powershellgallery.com` (OData)             | GitHub/GitLab                                                 | Lifetime cumulative + delta tracking over time                                   |
 
 ---
 
@@ -126,16 +125,16 @@ When running via `server.ts`, PkgPulse auto-detects the persistence driver in th
 
 See `.env.example`:
 
-| Variable | Purpose | Default |
-| :--- | :--- | :--- |
-| `PORT` | HTTP server port | `3000` |
-| `STORAGE_DRIVER` | `auto` \| `sqlite` \| `turso` \| `postgres` \| `disabled` | `auto` |
-| `SQLITE_PATH` | Path to local SQLite file (confined to workspace unless `ALLOW_EXTERNAL_SQLITE_PATH` is set) | `./data/pkgpulse.db` |
-| `TURSO_DATABASE_URL` | Turso / libSQL connection URL (`libsql://...` or `https://...`) | — |
-| `TURSO_AUTH_TOKEN` | Turso authentication token | — |
-| `DATABASE_URL` | PostgreSQL connection string (`postgres://...` / `postgresql://...`) | — |
-| `PG_SSL` | PostgreSQL SSL toggle (`true` \| `require` \| `false`) | Auto-detected from URL |
-| `PKGPULSE_WRITE_TOKEN` | Optional Bearer token required for `PUT`/`POST`/`DELETE` calls to `/api/storage/*` | Unset (open) |
+| Variable               | Purpose                                                                                      | Default                |
+| :--------------------- | :------------------------------------------------------------------------------------------- | :--------------------- |
+| `PORT`                 | HTTP server port                                                                             | `3000`                 |
+| `STORAGE_DRIVER`       | `auto` \| `sqlite` \| `turso` \| `postgres` \| `disabled`                                    | `auto`                 |
+| `SQLITE_PATH`          | Path to local SQLite file (confined to workspace unless `ALLOW_EXTERNAL_SQLITE_PATH` is set) | `./data/pkgpulse.db`   |
+| `TURSO_DATABASE_URL`   | Turso / libSQL connection URL (`libsql://...` or `https://...`)                              | —                      |
+| `TURSO_AUTH_TOKEN`     | Turso authentication token                                                                   | —                      |
+| `DATABASE_URL`         | PostgreSQL connection string (`postgres://...` / `postgresql://...`)                         | —                      |
+| `PG_SSL`               | PostgreSQL SSL toggle (`true` \| `require` \| `false`)                                       | Auto-detected from URL |
+| `PKGPULSE_WRITE_TOKEN` | Optional Bearer token required for `PUT`/`POST`/`DELETE` calls to `/api/storage/*`           | Unset (open)           |
 
 ---
 
