@@ -34,7 +34,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   accentColor: 'blue',
   gitlabNamespace: 'your-username',
-  gitlabRepo: 'pkgpulse-analytics',
+  gitlabRepo: 'omniver-analytics',
   autoSyncOnline: false,
   alertThresholdPct: 30,
   staleDaysThreshold: 180,
@@ -345,7 +345,7 @@ async function ensureInitialized(): Promise<void> {
       activeDriver = 'unavailable';
       activeLabel = 'Browser IndexedDB (Server DB fallback)';
       initFailureReason = err instanceof Error ? err.message : 'Database initialization failed.';
-      console.warn(`[PkgPulse DB] Falling back to browser storage (${initFailureReason})`);
+      console.warn(`[Omniver DB] Falling back to browser storage (${initFailureReason})`);
     }
   })();
   return initPromise;
@@ -542,7 +542,7 @@ function sanitizePackageInput(raw: PackageRecord): PackageRecord {
     ecosystem: eco,
     scope: String(raw.scope || 'unscoped').trim().slice(0, 100),
     description: String(raw.description || '').slice(0, 2000),
-    latestVersion: String(raw.latestVersion || '0.0.0').slice(0, 80),
+    latestVersion: String(raw.latestVersion ?? '').slice(0, 80),
     channels: raw.channels && typeof raw.channels === 'object' ? raw.channels : {},
     dailySeries: sortedSeries,
     releases: Array.isArray(raw.releases) ? raw.releases.slice(0, 100) : [],
@@ -789,6 +789,7 @@ export async function replaceAllPackagesInDb(packages: PackageRecord[]): Promise
 
 /** Query options for {@link queryPackagesFromDb}. */
 export interface PackagePageQuery {
+  names?: string[];
   limit?: number;
   offset?: number;
   q?: string;
@@ -872,6 +873,12 @@ export async function queryPackagesFromDb(
   const whereParts: string[] = [];
   const params: unknown[] = [];
 
+  const names = [...new Set(query.names?.map((name) => name.trim().toLowerCase()).filter(Boolean))].slice(0, 100);
+  if (names.length) {
+    whereParts.push(`LOWER(name) IN (${names.map(() => '?').join(', ')})`);
+    params.push(...names);
+  }
+
   const q = (query.q || '').trim().toLowerCase();
   if (q) {
     whereParts.push('(LOWER(name) LIKE ? OR LOWER(id) LIKE ?)');
@@ -886,8 +893,11 @@ export async function queryPackagesFromDb(
 
   const scope = (query.scope || '').trim();
   if (scope && scope !== 'all') {
-    whereParts.push('scope = ?');
-    params.push(scope);
+    const projectMembership = activeDriver === 'postgres'
+      ? "EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(NULLIF(data_json::jsonb->'usedIn', 'null'::jsonb), '[]'::jsonb)) AS usage(entry) WHERE usage.entry->>'repoName' = ?)"
+      : "EXISTS (SELECT 1 FROM json_each(data_json, '$.usedIn') AS usage WHERE json_extract(usage.value, '$.repoName') = ?)";
+    whereParts.push(`(scope = ? OR ${projectMembership})`);
+    params.push(scope, scope);
   }
 
   const channel = (query.channel || '').trim().toLowerCase();

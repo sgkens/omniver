@@ -2,7 +2,7 @@
   import {
     Activity,
     AlertTriangle,
-    BookOpen,
+    FileUp,
     Boxes,
     Braces,
     Code2,
@@ -34,17 +34,11 @@
   import { cubicOut } from 'svelte/easing';
   import { fade, fly } from 'svelte/transition';
   import { registerSW } from 'virtual:pwa-register';
-  import AppStatsView from './components/AppStatsView.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
-  import CompareView from './components/CompareView.svelte';
-  import MonthlyChart from './components/MonthlyChart.svelte';
-  import PackageDetailDrawer from './components/PackageDetailDrawer.svelte';
   import PackageTable from './components/PackageTable.svelte';
-  import PkgPulseLogo from './components/PkgPulseLogo.svelte';
-  import ReleasesView from './components/ReleasesView.svelte';
+  import OmniverLogo from './components/OmniverLogo.svelte';
   import SettingsPopover from './components/SettingsPopover.svelte';
   import TrackPackageModal from './components/TrackPackageModal.svelte';
-  import TrendChart from './components/TrendChart.svelte';
   import { animateStat, inView, setupGlobalScrollVisibility } from './lib/actions';
   import {
     importArchiveData,
@@ -99,7 +93,11 @@
     formatCompact,
     formatNumber,
     formatSignedPct,
+    packageHasVolume,
+    packageHasCdn,
+    channelHasHistory,
     inferEcosystem,
+    packageIdentity,
     sanitizePackageRecord,
     trendColor,
   } from './lib/utils';
@@ -127,7 +125,7 @@
     theme: 'system',
     accentColor: 'blue',
     gitlabNamespace: 'your-username',
-    gitlabRepo: 'pkgpulse-analytics',
+    gitlabRepo: 'omniver-analytics',
     autoSyncOnline: false,
     alertThresholdPct: 30,
     staleDaysThreshold: 180,
@@ -145,6 +143,13 @@
   let searchQuery = $state('');
 
   let selectedPackageId = $state<string | null>(null);
+  let missingPackageId = $state<string | null>(null);
+  let showSampleWatchlist = $state(false);
+
+  const sampleRows = [
+    { name: 'example-ui', lastWeek: 1840, change: '+14%', release: 'v2.4.0' },
+    { name: 'example-cli', lastWeek: 760, change: '−6%', release: 'v1.8.2' },
+  ];
   let selectedPackageEdit = $state(false);
   let compareFocusId = $state<string | null>(null);
   let compareFocusIds = $state<string[] | null>(null);
@@ -191,6 +196,7 @@
   let dismissAlerts = $state(false);
   let sidebarOpen = $state(false);
   let syncingId = $state<string | null>(null);
+  let importingManifest = false;
   let syncingAll = $state(false);
   let storageKb = $state(0);
   let storageBackend = $state<StorageBackendInfo>(getActiveStorageBackend());
@@ -227,14 +233,32 @@
   function applyHashRoute(pkgList: PackageRecord[] = packages) {
     if (typeof window === 'undefined') return;
     const raw = window.location.hash.replace(/^#/, '');
+    missingPackageId = null;
     if (!raw) return;
 
     if (raw.startsWith('pkg/')) {
-      const targetId = decodeURIComponent(raw.slice(4));
+      let targetId: string;
+      try {
+        targetId = decodeURIComponent(raw.slice(4));
+      } catch {
+        return;
+      }
       const found = pkgList.find((p) => p.id === targetId || p.name === targetId);
       if (found) {
         selectedPackageId = found.id;
         selectedPackageEdit = false;
+      } else {
+        selectedPackageId = null;
+        missingPackageId = targetId;
+        if (storageBackend.mode === 'server') {
+          void fetchPackageDetailFromServer(targetId).then((pkg) => {
+            if (pkg && missingPackageId === targetId) {
+              if (!packages.some((item) => item.id === pkg.id)) packages = [...packages, pkg];
+              selectedPackageId = pkg.id;
+              missingPackageId = null;
+            }
+          });
+        }
       }
       return;
     }
@@ -265,6 +289,7 @@
   }
 
   function openPackageDrawer(pkg: PackageRecord, edit = false) {
+    missingPackageId = null;
     selectedPackageEdit = edit;
     selectedPackageId = pkg.id;
     updateUrlHash(`#pkg/${encodeURIComponent(pkg.id)}`);
@@ -285,6 +310,7 @@
   }
 
   function switchView(next: NavView | 'docs', eco?: Ecosystem) {
+    missingPackageId = null;
     if (next === 'docs') {
       activeView = 'stats';
       statsTab = 'docs';
@@ -409,7 +435,7 @@
               continue;
             }
           }
-          if (inferEcosystem(p) !== 'javascript') continue;
+          if (inferEcosystem(p) !== 'javascript' || !p.channels.jsdelivr || p.syncSource === 'manual') continue;
           const jsdStatus = p.syncStatus?.jsdelivr;
           const stats = computePackageStats(p, 30);
           if (
@@ -467,7 +493,9 @@
   const scopes = $derived.by(() => {
     const counts = new Map<string, number>();
     for (const pkg of packages) {
-      counts.set(pkg.scope, (counts.get(pkg.scope) ?? 0) + 1);
+      for (const scope of new Set([pkg.scope, ...(pkg.usedIn ?? []).map((usage) => usage.repoName)])) {
+        counts.set(scope, (counts.get(scope) ?? 0) + 1);
+      }
     }
     return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   });
@@ -476,7 +504,7 @@
     const q = searchQuery.trim().toLowerCase();
     return packages.filter((pkg) => {
       if (activeEcosystem !== 'all' && inferEcosystem(pkg) !== activeEcosystem) return false;
-      if (activeScope !== 'all' && pkg.scope !== activeScope) return false;
+      if (activeScope !== 'all' && pkg.scope !== activeScope && !pkg.usedIn?.some((usage) => usage.repoName === activeScope)) return false;
       if (activeChannel !== 'all' && !pkg.channels[activeChannel]) return false;
       if (
         q &&
@@ -704,18 +732,31 @@
     await saveSettings(settings);
   }
 
+  function reportBulkSync(records: PackageRecord[]) {
+    const partial = records.filter((record) => Object.keys(record.syncErrors ?? {}).length > 0).length;
+    showToast(partial
+      ? `Sync finished · ${partial} of ${records.length} packages have unavailable sources`
+      : `Synced ${records.length} packages`);
+  }
+
   async function handleSyncOne(pkg: PackageRecord) {
     if (!isOnline) {
       showToast('Offline — live sync requires network connection');
       return;
     }
+    if (syncingId || syncingAll) return;
     syncingId = pkg.id;
     try {
       const updated = await syncPackageLive(pkg);
       packages = packages.map((p) => (p.id === updated.id ? updated : p));
       await upsertPackageInStorage(updated);
       await refreshStorageStats();
-      showToast(`Synced ${updated.name} (v${updated.latestVersion})`);
+      const partial = Object.keys(updated.syncErrors ?? {}).length > 0;
+      showToast(updated.lastSyncedAt !== pkg.lastSyncedAt
+        ? `${updated.name}: ${partial ? 'some sources unavailable' : 'sync complete'}`
+        : `${updated.name}: no new registry data received`);
+    } catch {
+      showToast(`Could not sync ${pkg.name}. Try again.`);
     } finally {
       syncingId = null;
     }
@@ -726,7 +767,7 @@
       showToast('Offline — live sync requires network connection');
       return;
     }
-    if (syncingAll || filteredPackages.length === 0) return;
+    if (syncingAll || syncingId || filteredPackages.length === 0) return;
     syncingAll = true;
     try {
       const targets = [...filteredPackages];
@@ -735,7 +776,9 @@
       packages = packages.map((p) => byId.get(p.id) ?? p);
       await upsertPackagesBatchInStorage(syncedList);
       await refreshStorageStats();
-      showToast(`Synced ${syncedList.length} libraries from registries`);
+      reportBulkSync(syncedList);
+    } catch {
+      showToast('Sync interrupted. Try again.');
     } finally {
       syncingAll = false;
     }
@@ -773,12 +816,61 @@
         packages = packages.map((p) => byId.get(p.id) ?? p);
         await upsertPackagesBatchInStorage(synced);
         await refreshStorageStats();
-        showToast(`Imported & synced ${cleanIncoming.length} packages`);
+        reportBulkSync(synced);
+      } catch {
+        showToast('Packages saved. Sync was interrupted.');
       } finally {
         syncingAll = false;
       }
     } else {
       showToast(`Imported ${cleanIncoming.length} packages to ${storageBackend.label}`);
+    }
+  }
+
+  async function handleImportManifest(incoming: PackageRecord[], shouldSync: boolean) {
+    if (importingManifest) return;
+    importingManifest = true;
+    showAddModal = false;
+    try {
+      const candidates = [...packages];
+      if (storageBackend.mode === 'server') {
+        const names = [...new Set(incoming.map((pkg) => pkg.name))];
+        for (let i = 0; i < names.length; i += 100) {
+          const chunk = names.slice(i, i + 100);
+          let offset = 0;
+          let total = 0;
+          do {
+            const page = await queryServerPackagesPage({ names: chunk, limit: 500, offset });
+            if (!page) throw new Error('Could not look up existing packages');
+            candidates.push(...page.items);
+            total = page.total;
+            if (!page.items.length) break;
+            offset += page.items.length;
+          } while (offset < total);
+        }
+      }
+
+      const byIdentity = new Map(candidates.map((pkg) => [packageIdentity(pkg), pkg]));
+      const updates = incoming.map((record) => {
+        const existing = byIdentity.get(packageIdentity(record));
+        if (!existing) return sanitizePackageRecord(record);
+        const [usage] = record.usedIn ?? [];
+        if (!usage) return existing;
+        const usedIn = (existing.usedIn ?? []).filter((item) =>
+          item.repoName !== usage.repoName || item.file !== usage.file
+        );
+        return { ...existing, usedIn: [...usedIn, usage] };
+      });
+      await upsertPackagesBatchInStorage(updates, { requireServerWrite: storageBackend.mode === 'server' });
+      const updatedIds = new Set(updates.map((pkg) => pkg.id));
+      packages = [...updates, ...packages.filter((pkg) => !updatedIds.has(pkg.id))];
+      await refreshStorageStats();
+      showToast(`Saved ${updates.length} project dependencies`);
+      if (shouldSync) await handleBulkSync([...updatedIds]);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Manifest import failed');
+    } finally {
+      importingManifest = false;
     }
   }
 
@@ -810,7 +902,7 @@
       showToast('Offline — live sync requires network connection');
       return;
     }
-    if (syncingAll || ids.length === 0) return;
+    if (syncingAll || syncingId || ids.length === 0) return;
     syncingAll = true;
     try {
       const targetSet = new Set(ids);
@@ -820,7 +912,9 @@
       packages = packages.map((p) => byId.get(p.id) ?? p);
       await upsertPackagesBatchInStorage(syncedList);
       await refreshStorageStats();
-      showToast(`Synced ${ids.length} selected package${ids.length === 1 ? '' : 's'}`);
+      reportBulkSync(syncedList);
+    } catch {
+      showToast('Sync interrupted. Try again.');
     } finally {
       syncingAll = false;
     }
@@ -947,8 +1041,10 @@
     for (const p of incoming) {
       if (p && p.id && p.name) byId.set(p.id, sanitizePackageRecord(p));
     }
+    const imported = incoming.filter((pkg) => pkg && pkg.id && pkg.name).map(sanitizePackageRecord);
+    await upsertPackagesBatchInStorage(imported, { requireServerWrite: storageBackend.mode === 'server' });
     packages = Array.from(byId.values());
-    await saveAllPackagesToStorage(packages);
+    applyHashRoute(packages);
     if (archiveDaily && archiveDaily.length > 0) {
       await importArchiveData(packages, archiveDaily);
     }
@@ -1095,8 +1191,8 @@
         }}
         class="inline-flex items-center gap-2 font-display text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-100"
       >
-        <PkgPulseLogo size={26} />
-        <span>PkgPulse</span>
+        <OmniverLogo size={26} />
+        <span>Omniver</span>
       </a>
     </div>
 
@@ -1122,7 +1218,7 @@
       <button
         type="button"
         onclick={handleSyncAll}
-        disabled={!isOnline || syncingAll || filteredPackages.length === 0}
+        disabled={!isOnline || syncingAll || Boolean(syncingId) || filteredPackages.length === 0}
         title={syncingAll ? 'Syncing...' : 'Sync All Live'}
         aria-label="Sync All Live"
         class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
@@ -1153,13 +1249,13 @@
       <button
         type="button"
         onclick={() => switchView('docs')}
-        title="Docs & Hosting"
-        aria-label="Docs and Hosting"
+        title="Exports & Badges"
+        aria-label="Exports and Badges"
         class="inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors cursor-pointer {activeView === 'stats' && statsTab === 'docs'
           ? 'border-[var(--accent-500)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}"
       >
-        <BookOpen class="h-3.5 w-3.5" />
+        <Download class="h-3.5 w-3.5" />
       </button>
 
       <button
@@ -1182,7 +1278,7 @@
         class="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-600)] px-2.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--accent-700)] whitespace-nowrap shrink-0 sm:px-3.5 cursor-pointer"
       >
         <Plus class="h-3.5 w-3.5" />
-        <span class="hidden sm:inline">Track Package</span>
+        <span class="sm:hidden">Track</span><span class="hidden sm:inline">Track Package</span>
       </button>
 
       {#if showSettingsPopover}
@@ -1449,11 +1545,64 @@
             {/if}
           </p>
         </div>
+        {#if (activeView === 'packages' || activeView === 'compare' || activeView === 'releases') && packages.length > 0}
+          <button type="button" onclick={() => switchView('docs')} class="inline-flex w-fit items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-medium hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800 cursor-pointer">
+            <Download class="h-3.5 w-3.5" /> Exports &amp; Badges
+          </button>
+        {/if}
       </div>
+
+      {#if missingPackageId}
+        <section class="mb-5 rounded-lg border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
+          <h2 class="font-semibold">Package data unavailable in this workspace</h2>
+          <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Open the link in the workspace that tracks it, or import the sender’s snapshot and reopen the link.</p>
+          <button type="button" onclick={() => switchView('docs')} class="mt-3 text-xs font-medium text-[var(--accent-text)] hover:underline cursor-pointer">Open Exports &amp; Badges</button>
+        </section>
+      {/if}
 
       {#key activeView}
         <div in:fly={{ y: 8, duration: 210, easing: cubicOut }}>
-          {#if activeView === 'overview'}
+          {#if activeView === 'overview' && loading}
+            <p class="text-sm text-slate-500 dark:text-slate-400" role="status">Loading watchlist…</p>
+          {:else if activeView === 'overview' && !packages.length && !serverPaginated}
+            <section class="rounded-xl border border-slate-200 bg-white p-6 sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+              <h2 class="text-2xl font-semibold tracking-tight">Start your package watchlist</h2>
+              <p class="mt-2 max-w-xl text-sm text-slate-600 dark:text-slate-300">Track release activity and download trends for a package, or import the dependencies from a project.</p>
+              <div class="mt-5 flex flex-wrap items-center gap-2">
+                <button type="button" onclick={() => openAddModal('javascript', 'single')} class="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-600)] px-3 py-2 text-xs font-medium text-white cursor-pointer">
+                  <Plus class="h-4 w-4" /> Track a package
+                </button>
+                <button type="button" onclick={() => openAddModal('javascript', 'manifest')} class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-2 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800 cursor-pointer">
+                  <FileUp class="h-4 w-4" /> Import manifest
+                </button>
+                <button type="button" aria-expanded={showSampleWatchlist} onclick={() => (showSampleWatchlist = !showSampleWatchlist)} class="px-3 py-2 text-xs font-medium text-[var(--accent-text)] hover:underline cursor-pointer">
+                  {showSampleWatchlist ? 'Hide sample watchlist' : 'View sample watchlist'}
+                </button>
+              </div>
+              {#if showSampleWatchlist}
+                <div class="mt-5 overflow-x-auto rounded-md border border-slate-200 dark:border-slate-700">
+                  <table class="w-full text-left text-xs">
+                    <caption class="px-3 py-2 text-left text-slate-600 dark:text-slate-400">Sample watchlist · illustrative data</caption>
+                    <thead class="bg-slate-50 dark:bg-slate-800"><tr><th class="p-3">Package</th><th class="p-3">7d downloads</th><th class="p-3">Weekly change</th><th class="p-3">Latest release</th></tr></thead>
+                    <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
+                      {#each sampleRows as row (row.name)}
+                        <tr><td class="p-3 font-mono">{row.name}</td><td class="p-3 tabular-nums">{formatNumber(row.lastWeek)}</td><td class="p-3">{row.change}</td><td class="p-3 font-mono">{row.release}</td></tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+              {/if}
+            </section>
+          {:else if activeView === 'overview' && !filteredPackages.length}
+            <section class="rounded-lg border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+              <h2 class="text-base font-semibold">No packages match your filters</h2>
+              <button type="button" onclick={clearFilters} class="mt-2 text-xs font-medium text-[var(--accent-text)] hover:underline cursor-pointer">Clear filters</button>
+            </section>
+          {:else if activeView === 'overview'}
+            {@const hasVolume = filteredPackages.some((pkg) => activeChannel === 'all'
+              ? packageHasVolume(pkg, tableWindowDays)
+              : channelHasHistory(pkg, activeChannel, tableWindowDays))}
+            {@const hasCdn = filteredPackages.some((pkg) => packageHasCdn(pkg, tableWindowDays))}
             <div class="space-y-6">
               <!-- Pulse Alerts Banner -->
               {#if pulseAlerts.length > 0 && !dismissAlerts}
@@ -1500,17 +1649,17 @@
                 <div use:inView={{ delay: 0 }} class="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                   <div class="text-xs text-slate-500 dark:text-slate-400">Total Volume ({tableWindowDays}d)</div>
                   <div
-                    use:animateStat={{ value: kpis.totalWindow, formatter: formatCompact }}
+                    use:animateStat={{ value: kpis.totalWindow, formatter: hasVolume ? formatCompact : () => '—' }}
                     class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100"
-                    title={formatNumber(kpis.totalWindow)}
+                    title={hasVolume ? formatNumber(kpis.totalWindow) : 'Daily history unavailable'}
                   >
-                    {formatCompact(kpis.totalWindow)}
+                    {hasVolume ? formatCompact(kpis.totalWindow) : '—'}
                   </div>
                   <div
                     class="mt-1 font-mono text-[11px] font-semibold tabular-nums"
                     style="color: {trendColor(kpis.trendPct, isDark)}"
                   >
-                    {formatSignedPct(kpis.trendPct)} vs prior {tableWindowDays}d
+                    {hasVolume ? `${formatSignedPct(kpis.trendPct)} vs prior ${tableWindowDays}d` : 'Daily history unavailable'}
                   </div>
                 </div>
 
@@ -1518,11 +1667,11 @@
                   {#if activeEcosystem === 'javascript' || (activeEcosystem === 'all' && kpis.cdnHitsWindow > 0)}
                     <div class="text-xs text-slate-500 dark:text-slate-400">CDN & Registry Split ({tableWindowDays}d)</div>
                     <div
-                      use:animateStat={{ value: kpis.cdnHitsWindow, formatter: formatCompact }}
+                      use:animateStat={{ value: kpis.cdnHitsWindow, formatter: hasCdn ? formatCompact : () => '—' }}
                       class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100"
-                      title={formatNumber(kpis.cdnHitsWindow)}
+                      title={hasCdn ? formatNumber(kpis.cdnHitsWindow) : 'CDN history unavailable'}
                     >
-                      {formatCompact(kpis.cdnHitsWindow)}
+                      {hasCdn ? formatCompact(kpis.cdnHitsWindow) : '—'}
                     </div>
                     <div class="mt-1 truncate font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
                       {kpis.topRegistries}
@@ -1573,30 +1722,34 @@
 
               <!-- Primary Visual Anchor: Multi-Channel Daily Trend Chart -->
               <div use:inView={{ delay: 60 }}>
-                <TrendChart
-                  series={aggregatedSeries}
-                  ecosystem={activeEcosystem}
-                  {activeChannel}
-                  dark={isDark}
-                  title={activeEcosystem !== 'all' && !ecosystemSupportsCdn(activeEcosystem)
-                    ? 'Registry Downloads Trend'
-                    : 'Downloads & CDN Hits Trend'}
-                  subtitle={activeEcosystem !== 'all' && !ecosystemSupportsCdn(activeEcosystem)
-                    ? `Combined daily telemetry for ${ecosystemLabel(activeEcosystem)}`
-                    : 'Combined daily telemetry across selected scope and registries'}
-                  onLoadArchiveSeries={(d) => loadAggregatedDailySeries(filteredPackages, d)}
-                />
+                {#await import('./components/TrendChart.svelte') then { default: TrendChart }}
+                  <TrendChart
+                    series={aggregatedSeries}
+                    ecosystem={activeEcosystem}
+                    {activeChannel}
+                    dark={isDark}
+                    title={activeEcosystem !== 'all' && !ecosystemSupportsCdn(activeEcosystem)
+                      ? 'Registry Downloads Trend'
+                      : 'Downloads & CDN Hits Trend'}
+                    subtitle={activeEcosystem !== 'all' && !ecosystemSupportsCdn(activeEcosystem)
+                      ? `Combined daily telemetry for ${ecosystemLabel(activeEcosystem)}`
+                      : 'Combined daily telemetry across selected scope and registries'}
+                    onLoadArchiveSeries={(d) => loadAggregatedDailySeries(filteredPackages, d)}
+                  />
+                {/await}
               </div>
 
               <!-- Secondary Telemetry Anchor: Month-on-Month Volume Chart -->
               <div use:inView={{ delay: 80 }}>
-                <MonthlyChart
-                  series={aggregatedSeries}
-                  ecosystem={activeEcosystem}
-                  {activeChannel}
-                  dark={isDark}
-                  onLoadArchiveMonthly={(m) => loadAggregatedMonthlySource(filteredPackages, m)}
-                />
+                {#await import('./components/MonthlyChart.svelte') then { default: MonthlyChart }}
+                  <MonthlyChart
+                    series={aggregatedSeries}
+                    ecosystem={activeEcosystem}
+                    {activeChannel}
+                    dark={isDark}
+                    onLoadArchiveMonthly={(m) => loadAggregatedMonthlySource(filteredPackages, m)}
+                  />
+                {/await}
               </div>
 
               <!-- High-Density Package Table -->
@@ -1702,36 +1855,42 @@
               onClearFilters={clearFilters}
             />
           {:else if activeView === 'compare'}
-            <CompareView
-              {packages}
-              dark={isDark}
-              focusPackageId={compareFocusId}
-              focusIds={compareFocusIds}
-              onSelectPackage={(pkg) => openPackageDrawer(pkg, false)}
-              onOpenAddModal={(eco) => openAddModal(eco ?? 'javascript', 'single')}
-            />
+            {#await import('./components/CompareView.svelte') then { default: CompareView }}
+              <CompareView
+                {packages}
+                dark={isDark}
+                focusPackageId={compareFocusId}
+                focusIds={compareFocusIds}
+                onSelectPackage={(pkg) => openPackageDrawer(pkg, false)}
+                onOpenAddModal={(eco) => openAddModal(eco ?? 'javascript', 'single')}
+              />
+            {/await}
           {:else if activeView === 'releases'}
-            <ReleasesView
-              packages={filteredPackages}
-              {activeChannel}
-              onSelectPackage={(pkg) => openPackageDrawer(pkg, false)}
-            />
+            {#await import('./components/ReleasesView.svelte') then { default: ReleasesView }}
+              <ReleasesView
+                packages={filteredPackages}
+                {activeChannel}
+                onSelectPackage={(pkg) => openPackageDrawer(pkg, false)}
+              />
+            {/await}
           {:else}
-            <AppStatsView
-              {packages}
-              {settings}
-              {isOnline}
-              {storageKb}
-              {storageBreakdown}
-              {storageBackend}
-              dark={isDark}
-              syncing={syncingAll || Boolean(syncingId) || Boolean(serverSyncStatus?.running)}
-              initialTab={statsTab}
-              onUpdateSettings={handleUpdateSettings}
-              onImportPackages={handleImportPackages}
-              onResetDefaultSnapshot={handleResetDefaultSnapshot}
-              onSyncAll={handleSyncAll}
-            />
+            {#await import('./components/AppStatsView.svelte') then { default: AppStatsView }}
+              <AppStatsView
+                {packages}
+                {settings}
+                {isOnline}
+                {storageKb}
+                {storageBreakdown}
+                {storageBackend}
+                dark={isDark}
+                syncing={syncingAll || Boolean(syncingId) || Boolean(serverSyncStatus?.running)}
+                initialTab={statsTab}
+                onUpdateSettings={handleUpdateSettings}
+                onImportPackages={handleImportPackages}
+                onResetDefaultSnapshot={handleResetDefaultSnapshot}
+                onSyncAll={handleSyncAll}
+              />
+            {/await}
           {/if}
         </div>
       {/key}
@@ -1754,20 +1913,33 @@
   {/if}
 
   {#if selectedPackage}
-    <PackageDetailDrawer
-      pkg={selectedPackage}
-      syncing={syncingId === selectedPackage.id}
-      {isOnline}
-      startEditing={selectedPackageEdit}
-      dark={isDark}
-      onClose={closePackageDrawer}
-      onSync={handleSyncOne}
-      onTogglePin={handleTogglePin}
-      onCompare={handleComparePackage}
-      onUpdatePackage={handleUpdatePackage}
-      onArchiveUpdated={handleArchiveUpdated}
-      onDeletePackage={handleDeletePackage}
-    />
+    {#await import('./components/PackageDetailDrawer.svelte') then { default: PackageDetailDrawer }}
+      <PackageDetailDrawer
+        pkg={selectedPackage}
+        syncing={syncingId === selectedPackage.id || syncingAll}
+        {isOnline}
+        startEditing={selectedPackageEdit}
+        dark={isDark}
+        onClose={closePackageDrawer}
+        onCopyLink={async () => {
+          if (!selectedPackage) return;
+          const link = new URL(window.location.href);
+          link.hash = `pkg/${encodeURIComponent(selectedPackage.id)}`;
+          try {
+            await navigator.clipboard.writeText(link.href);
+            showToast('Package link copied');
+          } catch {
+            showToast('Copy the package link from the address bar');
+          }
+        }}
+        onSync={handleSyncOne}
+        onTogglePin={handleTogglePin}
+        onCompare={handleComparePackage}
+        onUpdatePackage={handleUpdatePackage}
+        onArchiveUpdated={handleArchiveUpdated}
+        onDeletePackage={handleDeletePackage}
+      />
+    {/await}
   {/if}
 
   {#if showAddModal}
@@ -1784,6 +1956,7 @@
       onClose={() => (showAddModal = false)}
       onAddPackage={handleAddPackage}
       onBatchAddPackages={handleBatchAddPackages}
+      onImportManifest={handleImportManifest}
     />
   {/if}
 

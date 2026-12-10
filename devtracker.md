@@ -1,4 +1,4 @@
-# PkgPulse Feature & Implementation Tracker
+# Omniver Feature & Implementation Tracker
 
 Status legend: `[x]` Implemented & verified · `[~]` In progress · `[ ]` Planned
 
@@ -121,3 +121,17 @@ Status legend: `[x]` Implemented & verified · `[~]` In progress · `[ ]` Planne
 ### Future Backlog
 
 - [ ] **Configurable Webhook Event Rules & Dispatching** — Allow users to configure outbound webhook event triggers and criteria (CVE severity, deprecation, stale repo threshold, volume swing %, new releases) for dispatching events.
+
+## Beta Handoff Review
+
+Baseline review scores were 7/10 overall, 8/10 for desktop UI, 5/10 for first run, and 5/10 for confidence in displayed data.
+
+- [x] **Unverified data and releases** — Remove synthetic releases and zero-valued history from package creation and clean up legacy placeholders. Show unknown versions and unchecked advisory results. Identify the exact version queried beside imported dependency constraints.
+- [x] **Sync visibility and data availability** — Show pending sync, per-source coverage and failures, last successful data, and retry. Distinguish measured zero, unavailable history, and cached data in package and comparison views.
+- [x] **First-run Overview** — Offer Track Package, Import Manifest, and a sample watchlist ahead of charts. Make the primary action visible on mobile. Keep filtered-empty and first-run states distinct.
+- [x] **Simpler package lookup** — Focus the package name and place scopes, manual metadata, and channel overrides behind an Advanced control.
+- [x] **Repeatable project imports** — Record dependencies shared by multiple projects, update constraints on re-import, and distinguish identities across ecosystems. Filter by project association.
+- [x] **Findable and portable exports** — Expose exports beside the package workflows. Offer a shareable package link and portable snapshot, and explain when a recipient needs the underlying data.
+- [x] **Build size and handoff verification** — Review the 411 kB gzip entry bundle, split secondary views where useful, and verify onboarding, sync feedback, releases, comparison, and export on desktop and mobile.
+
+The production entry bundle fell from 411 kB to 100 kB gzip. Chart views load separately and the PWA still precaches the chart engine for offline use. Verified 39 tests, lint, server type checking, and the production build. The Chromium walkthrough covered desktop and mobile static use, mocked partial registry failures, and a package snapshot shared between browser profiles. It also verified repeated project imports and project filtering against a local SQLite server.

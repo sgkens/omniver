@@ -148,6 +148,20 @@ export function ecosystemTelemetryMode(
  * @returns Sanitized {@link PackageRecord}.
  */
 export function sanitizePackageRecord(pkg: PackageRecord): PackageRecord {
+  const releases = pkg.releases.filter((release) =>
+    release.notes !== 'Added to PkgPulse tracker' && release.notes !== 'Imported from project manifest'
+  );
+  if (releases.length !== pkg.releases.length) {
+    const placeholder = pkg.releases.find((release) => release.notes === 'Imported from project manifest');
+    const onlyPlaceholderDay = pkg.dailySeries.length === 1 && pkg.dailySeries[0]?.date === pkg.releases[0]?.date &&
+      Object.entries(pkg.dailySeries[0]).every(([key, value]) => key === 'date' || !value);
+    pkg = {
+      ...pkg,
+      latestVersion: placeholder?.version === pkg.latestVersion && releases.length === 0 ? '' : pkg.latestVersion,
+      dailySeries: !pkg.channelHistoryAt && onlyPlaceholderDay ? [] : pkg.dailySeries,
+      releases,
+    };
+  }
   const eco = inferEcosystem(pkg);
   const primary = primaryChannelForEcosystem(eco);
 
@@ -276,6 +290,45 @@ export function sanitizePackageRecord(pkg: PackageRecord): PackageRecord {
     advisories: osvSupported ? pkg.advisories : undefined,
     dailySeries: cleanedSeries,
   };
+}
+
+export function channelHasHistory(pkg: PackageRecord, channel: RegistryChannel, days = 30): boolean {
+  const since = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
+  return Boolean(pkg.channelHistoryThrough?.[channel] && pkg.channelHistoryThrough[channel] >= since) ||
+    pkg.dailySeries.some((point) => point.date >= since && Number(point[channel]) > 0);
+}
+
+export function channelHistoryLabel(pkg: PackageRecord, channel: RegistryChannel): string {
+  if (!pkg.channels[channel]) return 'Not linked';
+  const status = pkg.syncStatus?.[channel];
+  const error = pkg.syncErrors?.[channel];
+  const received = pkg.channelHistoryAt?.[channel];
+  if (received || channelHasHistory(pkg, channel)) {
+    const age = received && formatRelativeDate(received);
+    if (error || !channelHasHistory(pkg, channel)) return `Cached history${error ? ` · ${error}` : age ? ` · fetched ${age}` : ''}`;
+    return age ? `History fetched ${age}` : 'Recorded history';
+  }
+  if (error) return error;
+  if (status) return `${status} · daily history unavailable`;
+  return 'Awaiting first sync';
+}
+
+export function packageIdentity(pkg: PackageRecord): string {
+  const ecosystem = inferEcosystem(pkg);
+  const name = pkg.name.trim().toLowerCase();
+  return `${ecosystem}:${ecosystem === 'python' ? name.replace(/[-_.]+/g, '-') : name}`;
+}
+
+export function packageHasVolume(pkg: PackageRecord, days = 30): boolean {
+  const ecosystem = inferEcosystem(pkg);
+  return (ecosystem === 'javascript'
+    ? (['npm', 'jsr', 'jsdelivr', 'umd'] as const)
+    : Object.keys(pkg.channels) as RegistryChannel[]
+  ).some((channel) => channelHasHistory(pkg, channel, days));
+}
+
+export function packageHasCdn(pkg: PackageRecord, days = 30): boolean {
+  return channelHasHistory(pkg, 'jsdelivr', days) || channelHasHistory(pkg, 'umd', days);
 }
 
 /**
@@ -1017,8 +1070,11 @@ export function computePackageHealth(
 
   // 4. Security & Maintenance (0-25)
   const advisories = pkg.advisories ?? [];
-  let securityScore = 25;
-  let securityDetail = 'No known OSV advisories';
+  const checked = pkg.advisoryCheck?.version === pkg.latestVersion;
+  let securityScore = checked ? 25 : 0;
+  let securityDetail = checked
+    ? `No OSV advisories found for v${pkg.latestVersion}${pkg.advisoryCheckFailed ? ' · last check failed' : ''}`
+    : pkg.advisoryCheckFailed ? 'Advisory check failed' : 'Advisories not checked';
   if (pkg.deprecated) {
     securityScore = 4;
     securityDetail = 'Package deprecated';
@@ -1155,7 +1211,7 @@ export function buildMonthlyCsv(
 export function buildMarkdownReport(packages: PackageRecord[]): string {
   const dateStr = new Date().toISOString().slice(0, 10);
   const lines: string[] = [
-    `# PkgPulse Telemetry Report (${dateStr})`,
+    `# Omniver Telemetry Report (${dateStr})`,
     '',
     `Tracked packages: **${packages.length}**`,
     '',
@@ -1172,7 +1228,7 @@ export function buildMarkdownReport(packages: PackageRecord[]): string {
     const health = computePackageHealth(pkg);
     const adv = pkg.advisories?.length ?? 0;
     lines.push(
-      `| \`${pkg.name}\` | ${ecosystemLabel(inferEcosystem(pkg))} | v${pkg.latestVersion} | ${formatCompact(s.total30d)} | ${formatSignedPct(s.trendPct)} | ${health.score}/100 | ${pkg.deprecated ? 'Deprecated' : adv > 0 ? `${adv} CVE` : 'Clean'} |`
+      `| \`${pkg.name}\` | ${ecosystemLabel(inferEcosystem(pkg))} | ${pkg.latestVersion ? `v${pkg.latestVersion}` : 'Unknown'} | ${formatCompact(s.total30d)} | ${formatSignedPct(s.trendPct)} | ${health.score}/100 | ${pkg.deprecated ? 'Deprecated' : adv > 0 ? `${adv} CVE` : pkg.advisoryCheck?.version === pkg.latestVersion ? 'None found' : 'Not checked'} |`
     );
   }
   return lines.join('\n');
@@ -1445,4 +1501,16 @@ export function changelogUrlForPackage(repository?: string | null): string | nul
     // ignore
   }
   return null;
+}
+
+export function downloadFile(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }

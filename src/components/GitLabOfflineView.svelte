@@ -18,8 +18,10 @@
     buildMarkdownReport,
     buildMonthlyCsv,
     buildTimeSeriesCsv,
+    downloadFile,
     computePackageHealth,
     computePackageStats,
+    packageHasVolume,
     formatCompact,
   } from '../lib/utils';
 
@@ -31,7 +33,7 @@
     storageBreakdown?: StorageBreakdown;
     storageBackend?: StorageBackendInfo;
     onUpdateSettings: (next: AppSettings) => void;
-    onImportPackages: (incoming: PackageRecord[], archiveDaily?: HistoryDailyRow[]) => void;
+    onImportPackages: (incoming: PackageRecord[], archiveDaily?: HistoryDailyRow[]) => Promise<void>;
     onResetDefaultSnapshot: () => void;
   }
 
@@ -92,14 +94,14 @@
     const stats = computePackageStats(badgePackage, 30);
     const health = computePackageHealth(badgePackage);
     let defaultLabel = badgePackage.name;
-    let value = `v${badgePackage.latestVersion}`;
+    let value = badgePackage.latestVersion ? `v${badgePackage.latestVersion}` : 'unknown';
 
     if (badgeMetric === 'volume') {
       defaultLabel = `${badgePackage.name} 30d`;
-      value = formatCompact(stats.total30d);
+      value = packageHasVolume(badgePackage) ? formatCompact(stats.total30d) : 'unavailable';
     } else if (badgeMetric === 'health') {
       defaultLabel = `${badgePackage.name} health`;
-      value = `${health.score}/100`;
+      value = badgePackage.lastSyncedAt || badgePackage.releases.length ? `${health.score}/100` : 'pending';
     }
 
     const label = badgeLabel.trim() || defaultLabel;
@@ -124,7 +126,7 @@
   const badgeSnippet = $derived.by(() => {
     if (!badgePackage || !badgePreviewUrl) return '';
     const label = badgeLabel.trim() || badgePackage.name;
-    const baseHref = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : 'https://pkgpulse.app/';
+    const baseHref = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '/';
     const targetUrl = `${baseHref}#pkg/${encodeURIComponent(badgePackage.id)}`;
     if (badgeFormat === 'url') return badgePreviewUrl;
     if (badgeFormat === 'html') {
@@ -132,18 +134,6 @@
     }
     return `[![${label}](${badgePreviewUrl})](${targetUrl})`;
   });
-
-  function downloadFile(filename: string, content: string, mime: string) {
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  }
 
   function exportSnapshotJson() {
     const bundle: SnapshotBundle = {
@@ -167,7 +157,7 @@
         archiveMeta,
       };
       downloadFile(
-        `pkgpulse-full-archive-${new Date().toISOString().slice(0, 10)}.json`,
+        `omniver-full-archive-${new Date().toISOString().slice(0, 10)}.json`,
         JSON.stringify(bundle),
         'application/json'
       );
@@ -228,7 +218,7 @@
       ].join(',');
     });
     downloadFile(
-      `pkgpulse-summary-${new Date().toISOString().slice(0, 10)}.csv`,
+      `omniver-summary-${new Date().toISOString().slice(0, 10)}.csv`,
       [header, ...rows].join('\n'),
       'text/csv'
     );
@@ -251,7 +241,7 @@
     try {
       const overrides = await buildAllPackageSeriesMap();
       downloadFile(
-        `pkgpulse-daily-series-${new Date().toISOString().slice(0, 10)}.csv`,
+        `omniver-daily-series-${new Date().toISOString().slice(0, 10)}.csv`,
         buildTimeSeriesCsv(packages, overrides),
         'text/csv'
       );
@@ -266,7 +256,7 @@
     try {
       const overrides = await buildAllPackageSeriesMap();
       downloadFile(
-        `pkgpulse-monthly-${new Date().toISOString().slice(0, 10)}.csv`,
+        `omniver-monthly-${new Date().toISOString().slice(0, 10)}.csv`,
         buildMonthlyCsv(packages, overrides),
         'text/csv'
       );
@@ -277,7 +267,7 @@
 
   function exportMarkdown() {
     downloadFile(
-      `pkgpulse-report-${new Date().toISOString().slice(0, 10)}.md`,
+      `omniver-report-${new Date().toISOString().slice(0, 10)}.md`,
       buildMarkdownReport(packages),
       'text/markdown'
     );
@@ -296,11 +286,11 @@
         importMessage = 'Invalid snapshot JSON structure.';
         return;
       }
-      onImportPackages(incoming, archiveDaily);
+      await onImportPackages(incoming, archiveDaily);
       const coldNote = archiveDaily?.length ? ` + ${archiveDaily.length} cold archive rows` : '';
-      importMessage = `Imported ${incoming.length} packages${coldNote} into local IndexedDB.`;
-    } catch {
-      importMessage = 'Could not parse selected JSON file.';
+      importMessage = `Imported ${incoming.length} packages${coldNote} into ${storageBackend?.label ?? 'this workspace'}.`;
+    } catch (error) {
+      importMessage = error instanceof SyntaxError ? 'Could not parse selected JSON file.' : error instanceof Error ? error.message : 'Snapshot import failed.';
     } finally {
       input.value = '';
     }
@@ -464,7 +454,7 @@
               README Shield Badge Generator
             </h2>
             <p class="text-[11px] text-slate-500 dark:text-slate-400">
-              Copy Markdown telemetry badges linking directly to your hosted PkgPulse package view
+              Copy Markdown telemetry badges linking directly to your hosted Omniver package view
             </p>
           </div>
         </div>
@@ -606,7 +596,7 @@
 
       <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
         {#if badgePreviewUrl}
-          <img src={badgePreviewUrl} alt="PkgPulse shield preview" class="h-5 w-auto shrink-0" />
+          <img src={badgePreviewUrl} alt="Omniver shield preview" class="h-5 w-auto shrink-0" />
         {/if}
         <code class="smooth-scroll flex-1 overflow-x-auto rounded border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-[11px] text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
           {badgeSnippet}

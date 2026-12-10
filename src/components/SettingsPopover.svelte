@@ -59,9 +59,9 @@
   </div>
 
   <div class="mt-3 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-    <label for="pkgpulse-theme-select">Theme</label>
+    <label for="omniver-theme-select">Theme</label>
     <select
-      id="pkgpulse-theme-select"
+      id="omniver-theme-select"
       value={settings.theme}
       onchange={(e) =>
         onUpdateSettings({
@@ -115,9 +115,9 @@
     </label>
 
     <div class="flex items-center justify-between">
-      <label for="pkgpulse-autosync-interval" class="text-[11px] text-slate-500 dark:text-slate-400">Sync interval</label>
+      <label for="omniver-autosync-interval" class="text-[11px] text-slate-500 dark:text-slate-400">Sync interval</label>
       <select
-        id="pkgpulse-autosync-interval"
+        id="omniver-autosync-interval"
         disabled={!settings.autoSyncOnline}
         value={String(settings.autoSyncIntervalHours && settings.autoSyncIntervalHours > 0 ? settings.autoSyncIntervalHours : 12)}
         onchange={(e) => {
@@ -143,9 +143,9 @@
   {#if storageBackend.mode === 'server'}
     <div class="mt-3 space-y-2.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
       <div class="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-        <label for="pkgpulse-cron-hours">Server Cron</label>
+        <label for="omniver-cron-hours">Server Cron</label>
         <select
-          id="pkgpulse-cron-hours"
+          id="omniver-cron-hours"
           bind:value={scheduleDraft}
           onchange={() => {
             const hrs = Number(scheduleDraft) || 0;
@@ -163,7 +163,7 @@
 
       <div>
         <div class="flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400">
-          <label for="pkgpulse-webhook-url">Alert Webhook (Slack/Discord)</label>
+          <label for="omniver-webhook-url">Alert Webhook (Slack/Discord)</label>
           <input
             type="checkbox"
             checked={Boolean(settings.alertsEnabled)}
@@ -174,7 +174,7 @@
         </div>
         <div class="mt-1 flex items-center gap-1.5">
           <input
-            id="pkgpulse-webhook-url"
+            id="omniver-webhook-url"
             type="url"
             bind:value={webhookDraft}
             placeholder="https://hooks.slack.com/..."
@@ -197,12 +197,12 @@
 
   {#if storageBackend.writeProtected}
     <div class="mt-3 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-      <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400" for="pkgpulse-write-token">
+      <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400" for="omniver-write-token">
         Server Write Token
       </label>
       <div class="mt-1 flex items-center gap-1.5">
         <input
-          id="pkgpulse-write-token"
+          id="omniver-write-token"
           type="password"
           bind:value={tokenDraft}
           placeholder="Bearer token"

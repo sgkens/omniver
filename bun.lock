@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "pkgpulse",
+      "name": "omniver",
       "dependencies": {
         "@libsql/client": "^0.18.0",
         "@staticcanvas/typeflow": "^0.36.0",

@@ -29,7 +29,7 @@ async function getJson(url, timeoutMs = 9000) {
       signal: controller.signal,
       headers: {
         Accept: 'application/json',
-        'User-Agent': 'PkgPulse-SnapshotSync/1.0',
+        'User-Agent': 'Omniver-SnapshotSync/1.0',
       },
     });
     if (!res.ok) return null;
@@ -59,7 +59,7 @@ async function postJson(url, body, timeoutMs = 7000) {
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
-        'User-Agent': 'PkgPulse-SnapshotSync/1.0',
+        'User-Agent': 'Omniver-SnapshotSync/1.0',
       },
       body: JSON.stringify(body),
     });

@@ -1,9 +1,9 @@
 /**
- * Shared TypeScript domain types for PkgPulse ecosystems, registry channels,
+ * Shared TypeScript domain types for Omniver ecosystems, registry channels,
  * daily/monthly telemetry series, health scorecards, alerts, and storage payloads.
  */
 
-/** Supported package ecosystems tracked by PkgPulse. */
+/** Supported package ecosystems tracked by Omniver. */
 export type Ecosystem =
   | 'javascript'
   | 'ruby'
@@ -160,6 +160,11 @@ export interface PackageRecord {
   repoHealth?: RepoHealth;
   bundleMetrics?: BundleMetrics;
   advisories?: SecurityAdvisory[];
+  advisoryCheck?: { version: string; checkedAt: string };
+  advisoryCheckFailed?: boolean;
+  lastSyncAttemptAt?: string;
+  channelHistoryAt?: Partial<Record<RegistryChannel, string>>;
+  channelHistoryThrough?: Partial<Record<RegistryChannel, string>>;
   versionBreakdown?: VersionBreakdownItem[];
   usedIn?: RepoUsageEntry[];
   dailySeries: DailyMetricPoint[];

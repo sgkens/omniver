@@ -1,5 +1,5 @@
 /**
- * PkgPulse Express server entrypoint.
+ * Omniver Express server entrypoint.
  * Serves `/api/proxy` (SSRF-guarded registry relay), `/api/storage/*` persistence routes,
  * `/api/auth/*` multi-user RBAC endpoints, `/api/sync/*` background sync controls,
  * and static Vite/Svelte assets in production (or Vite HMR middleware in development).
@@ -135,7 +135,7 @@ async function forwardUpstreamRequest(
         redirect: 'manual',
         signal: controller.signal,
         headers: {
-          'User-Agent': 'PkgPulse/1.0 (+https://pkgpulse.app)',
+          'User-Agent': 'Omniver/1.0 (+https://github.com/sgkens/pkgpulse)',
           Accept: acceptHeader,
           ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
         },
@@ -373,6 +373,7 @@ export async function createApp(options: { attachFrontend?: boolean } = {}): Pro
       req.query.offset !== undefined ||
       req.query.summary === '1' ||
       req.query.q !== undefined ||
+      req.query.name !== undefined ||
       req.query.ecosystem !== undefined ||
       req.query.scope !== undefined ||
       req.query.channel !== undefined;
@@ -390,6 +391,9 @@ export async function createApp(options: { attachFrontend?: boolean } = {}): Pro
         limit: req.query.limit ? Number(req.query.limit) : 50,
         offset: req.query.offset ? Number(req.query.offset) : 0,
         q: typeof req.query.q === 'string' ? req.query.q : undefined,
+        names: typeof req.query.name === 'string'
+          ? [req.query.name]
+          : Array.isArray(req.query.name) ? req.query.name.filter((name): name is string => typeof name === 'string') : undefined,
         ecosystem: typeof req.query.ecosystem === 'string' ? req.query.ecosystem : undefined,
         scope: typeof req.query.scope === 'string' ? req.query.scope : undefined,
         channel: typeof req.query.channel === 'string' ? req.query.channel : undefined,
@@ -795,7 +799,7 @@ async function startServer(): Promise<void> {
   await initScheduler();
 
   app.listen(port, '0.0.0.0', () => {
-    console.log(`PkgPulse server listening on http://0.0.0.0:${port}`);
+    console.log(`Omniver server listening on http://0.0.0.0:${port}`);
   });
 }
 

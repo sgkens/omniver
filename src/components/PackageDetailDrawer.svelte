@@ -43,9 +43,13 @@
   } from '../lib/types';
   import {
     buildTimeSeriesCsv,
+    downloadFile,
     changelogUrlForPackage,
     channelLabel,
     computePackageHealth,
+    channelHasHistory,
+    channelHistoryLabel,
+    packageHasVolume,
     computePackageStats,
     ecosystemLabel,
     ecosystemTelemetryMode,
@@ -72,6 +76,7 @@
     startEditing?: boolean;
     dark?: boolean;
     onClose: () => void;
+    onCopyLink: () => void;
     onSync: (pkg: PackageRecord) => void;
     onTogglePin?: (pkg: PackageRecord) => void;
     onCompare?: (pkg: PackageRecord) => void;
@@ -87,6 +92,7 @@
     startEditing = false,
     dark = false,
     onClose,
+    onCopyLink,
     onSync,
     onTogglePin,
     onCompare,
@@ -275,15 +281,7 @@
     try {
       const fullRows = await loadMergedPackageDailySeries(pkg, 'all');
       const csv = buildTimeSeriesCsv([pkg], new Map([[pkg.id, fullRows]]));
-      const blob = new Blob([csv], { type: 'text/csv' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${pkg.name.replace(/[^a-z0-9._-]+/gi, '-')}-full-history-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      downloadFile(`${pkg.name.replace(/[^a-z0-9._-]/gi, '-')}-full-history.csv`, csv, 'text/csv;charset=utf-8');
     } finally {
       exportingCsv = false;
     }
@@ -411,14 +409,27 @@
     );
     archiveMeta = meta;
 
+    const channelHistoryThrough = { ...pkg.channelHistoryThrough };
+    for (const channel of Object.keys(pkg.channels) as RegistryChannel[]) {
+      if (patch[channel] !== undefined && date > (channelHistoryThrough[channel] ?? '')) {
+        channelHistoryThrough[channel] = date;
+      }
+    }
     onUpdatePackage({
       ...pkg,
       dailySeries: hotSeries,
+      channelHistoryThrough,
       lastSyncedAt: new Date().toISOString(),
       syncSource: 'manual',
     });
 
     activeForm = 'none';
+  }
+
+  function exportPackageSnapshot() {
+    const snapshot = { schemaVersion: 1, exportedAt: new Date().toISOString(), packages: [pkg] };
+    const name = pkg.name.replace(/[^a-z0-9._-]/gi, '-');
+    downloadFile(`${name}-snapshot.json`, JSON.stringify(snapshot, null, 2), 'application/json');
   }
 
   function single30dVolume(): number {
@@ -476,7 +487,7 @@
         <div class="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
           <h2 class="font-mono text-lg font-semibold text-slate-900 dark:text-slate-100">{pkg.name}</h2>
           <span class="inline-flex items-center rounded-md border border-[var(--accent-500)]/30 bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent-text)] tabular-nums">
-            v{pkg.latestVersion}
+            {pkg.latestVersion ? `v${pkg.latestVersion}` : 'Unknown'}
           </span>
           <span class="font-mono text-xs text-slate-500 dark:text-slate-400">
             {ecosystemLabel(ecosystem)} · {pkg.scope}
@@ -521,11 +532,11 @@
         <button
           type="button"
           onclick={() => onSync(pkg)}
-          disabled={syncing}
+          disabled={syncing || !isOnline}
           class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
         >
           <RefreshCw class="h-3.5 w-3.5 {syncing ? 'animate-spin' : ''}" />
-          Sync Live
+          {syncing ? 'Syncing…' : Object.keys(pkg.syncErrors ?? {}).length ? 'Retry Sync' : 'Sync Live'}
         </button>
         <button
           type="button"
@@ -555,7 +566,9 @@
         {pkg.description || 'No description provided.'}
       </p>
       <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
-        <span class="font-mono">Synced {formatRelativeDate(pkg.lastSyncedAt)} ({pkg.syncSource})</span>
+        <span class="font-mono">{syncing ? 'Fetching registry data…' : pkg.lastSyncedAt
+          ? `Last data received ${formatRelativeDate(pkg.lastSyncedAt)} · ${pkg.syncSource}`
+          : pkg.lastSyncAttemptAt ? 'Sync finished without registry data' : 'Awaiting first sync'}</span>
         {#if pkg.unpackedSizeKb}
           <span>·</span>
           <span class="font-mono tabular-nums">{pkg.unpackedSizeKb} KB</span>
@@ -799,46 +812,52 @@
         </form>
       {/if}
 
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+        <button type="button" onclick={onCopyLink} class="font-medium text-[var(--accent-text)] hover:underline cursor-pointer">Copy package link</button>
+        <button type="button" onclick={exportPackageSnapshot} class="font-medium text-[var(--accent-text)] hover:underline cursor-pointer">Download package snapshot</button>
+        <span class="text-slate-500 dark:text-slate-400">The link opens where this package is tracked. Share a snapshot to transfer its data.</span>
+      </div>
+
       <!-- Channel Breakdown Strip -->
       {#if ecosystem === 'javascript'}
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div class="rounded-md border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
             <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400">npm (30d)</div>
             <div class="mt-1 font-mono text-base font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-              {formatNumber(stats.npm30d)}
+              {channelHasHistory(pkg, 'npm') ? formatNumber(stats.npm30d) : '—'}
             </div>
             <div class="mt-0.5 truncate font-mono text-[10px] text-slate-400">
-              {pkg.channels.npm ? (pkg.syncStatus?.npm || pkg.channels.npm) : 'Not linked'}
+              {channelHistoryLabel(pkg, 'npm')}
             </div>
           </div>
 
           <div class="rounded-md border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
             <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400">JSR (30d)</div>
             <div class="mt-1 font-mono text-base font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-              {formatNumber(stats.jsr30d)}
+              {channelHasHistory(pkg, 'jsr') ? formatNumber(stats.jsr30d) : '—'}
             </div>
             <div class="mt-0.5 truncate font-mono text-[10px] text-slate-400">
-              {pkg.channels.jsr ? (pkg.syncStatus?.jsr || pkg.channels.jsr) : 'Not linked'}
+              {channelHistoryLabel(pkg, 'jsr')}
             </div>
           </div>
 
           <div class="rounded-md border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
             <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400">jsDelivr Hits</div>
             <div class="mt-1 font-mono text-base font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-              {formatNumber(stats.jsdelivr30d)}
+              {channelHasHistory(pkg, 'jsdelivr') ? formatNumber(stats.jsdelivr30d) : '—'}
             </div>
             <div class="mt-0.5 truncate font-mono text-[10px] text-slate-400">
-              {pkg.channels.jsdelivr ? (pkg.syncStatus?.jsdelivr || pkg.channels.jsdelivr) : 'Not linked'}
+              {channelHistoryLabel(pkg, 'jsdelivr')}
             </div>
           </div>
 
           <div class="rounded-md border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
             <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400">UMD / unpkg</div>
             <div class="mt-1 font-mono text-base font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-              {formatNumber(stats.umd30d)}
+              {channelHasHistory(pkg, 'umd') ? formatNumber(stats.umd30d) : '—'}
             </div>
             <div class="mt-0.5 truncate font-mono text-[10px] text-slate-400">
-              {pkg.channels.umd ? (pkg.syncStatus?.umd || `Trend ${formatSignedPct(stats.trendPct)}`) : `Trend ${formatSignedPct(stats.trendPct)}`}
+              {channelHistoryLabel(pkg, 'umd')}
             </div>
           </div>
         </div>
@@ -854,14 +873,14 @@
               {#if isCumulativeOnly}
                 {topVer ? formatCompact(topVer.hits) : 'Cumulative'}
               {:else}
-                {formatNumber(single30dVolume())}
+                {channelHasHistory(pkg, primaryChannel) ? formatNumber(single30dVolume()) : '—'}
               {/if}
             </div>
             <div class="mt-0.5 truncate font-mono text-[10px] text-slate-400">
               {#if isCumulativeOnly}
                 {topVer ? `v${topVer.version} downloads` : 'Daily API unavailable'}
               {:else}
-                {pkg.syncStatus?.[primaryChannel] || pkg.channels[primaryChannel] || pkg.name}
+                {channelHistoryLabel(pkg, primaryChannel)}
               {/if}
             </div>
           </div>
@@ -885,7 +904,7 @@
           <div class="rounded-md border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
             <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Latest Version</div>
             <div class="mt-1 font-mono text-base font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-              v{pkg.latestVersion}
+              {pkg.latestVersion ? `v${pkg.latestVersion}` : 'Unknown'}
             </div>
             <div class="mt-0.5 truncate font-mono text-[10px] text-slate-400">
               {pkg.releases.length} releases logged
@@ -906,7 +925,7 @@
                 class="mt-1 font-mono text-base font-semibold tabular-nums"
                 style="color: {trendColor(stats.trendPct, dark)}"
               >
-                {formatSignedPct(stats.trendPct)}
+                {packageHasVolume(pkg) ? formatSignedPct(stats.trendPct) : '—'}
               </div>
               <div class="mt-0.5 truncate font-mono text-[10px] text-slate-400">vs prior 30d</div>
             {/if}
@@ -928,8 +947,13 @@
       {#if (pkg.usedIn?.length ?? 0) > 0}
         <div class="rounded-md border border-slate-200 bg-slate-50/80 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-800/40">
           <div class="font-semibold text-slate-800 dark:text-slate-100">
-            Repo Pinned Usage ({pkg.usedIn?.length})
+            Project Dependencies ({pkg.usedIn?.length})
           </div>
+          <p class="mt-1 text-slate-500 dark:text-slate-400">
+            Registry version {pkg.latestVersion || 'unknown'} · OSV {pkg.advisoryCheck
+              ? `checked v${pkg.advisoryCheck.version}`
+              : 'not checked'}. Imported constraints describe what each project requests.
+          </p>
           <div class="mt-2 space-y-1.5">
             {#each pkg.usedIn ?? [] as u (u.repoName + ':' + (u.file ?? ''))}
               <div class="flex items-center justify-between gap-2 rounded border border-slate-200/80 bg-white px-2.5 py-1.5 dark:border-slate-700/60 dark:bg-slate-900/70">
@@ -940,7 +964,7 @@
                   {/if}
                 </div>
                 <span class="font-mono text-[11px] text-slate-700 dark:text-slate-300">
-                  {u.pinnedVersion} → v{pkg.latestVersion}
+                  {u.pinnedVersion || 'No version constraint'}
                 </span>
               </div>
             {/each}
@@ -963,7 +987,7 @@
         <div class="rounded-md border border-rose-200 bg-rose-50/80 p-3.5 text-xs dark:border-rose-900/70 dark:bg-rose-950/40">
           <div class="flex items-center gap-2 font-semibold text-rose-800 dark:text-rose-200">
             <ShieldAlert class="h-4 w-4 text-rose-600 dark:text-rose-400" />
-            <span>{pkg.advisories?.length} Security {pkg.advisories?.length === 1 ? 'Advisory' : 'Advisories'} on v{pkg.latestVersion}</span>
+            <span>{pkg.advisories?.length} Security {pkg.advisories?.length === 1 ? 'Advisory' : 'Advisories'}{pkg.advisoryCheck ? ` for v${pkg.advisoryCheck.version}` : ' from saved data'}</span>
           </div>
           <div class="mt-2 space-y-1.5">
             {#each pkg.advisories ?? [] as adv (adv.id)}
@@ -1025,8 +1049,8 @@
             {ecosystem}
             title="Package Daily Trend"
             subtitle={ecosystem === 'javascript'
-              ? 'Hot 365d in RAM · cold years loaded from IndexedDB on demand'
-              : 'Hot 365d in RAM · older years loaded from IndexedDB on demand'}
+              ? 'Recent daily history · older history loads on demand'
+              : 'Recent daily history · older history loads on demand'}
             height={220}
             {dark}
             onLoadArchiveSeries={(win) => loadMergedPackageDailySeries(pkg, win)}
@@ -1139,9 +1163,9 @@
                     ? 'text-amber-600 dark:text-amber-400'
                     : 'text-rose-600 dark:text-rose-400'}"
               >
-                {health.score}/100
+                {pkg.lastSyncedAt || pkg.releases.length ? `${health.score}/100` : 'Pending'}
               </span>
-              <span class="text-[10px] text-slate-500 dark:text-slate-400">{health.status}</span>
+              <span class="text-[10px] text-slate-500 dark:text-slate-400">{pkg.lastSyncedAt || pkg.releases.length ? health.status : ''}</span>
             </div>
           </div>
 

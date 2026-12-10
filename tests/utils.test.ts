@@ -9,6 +9,9 @@ import {
   buildTimeSeriesCsv,
   changelogUrlForPackage,
   channelLabel,
+  channelHasHistory,
+  channelHistoryLabel,
+  sanitizePackageRecord,
   computePackageHealth,
   computePackageStats,
   downsampleDailySeries,
@@ -85,6 +88,42 @@ function makePkg(overrides: Partial<PackageRecord> = {}): PackageRecord {
 }
 
 describe('src/lib/utils helpers', () => {
+  it('removes import placeholders and distinguishes unchecked, zero, and cached data', () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const placeholder = makePkg({
+      latestVersion: '0.1.0',
+      lastSyncedAt: null,
+      syncSource: 'manual',
+      dailySeries: [makeDaily(today, 0, 0)],
+      releases: [{
+        id: 'placeholder',
+        date: today,
+        version: '0.1.0',
+        channel: 'npm',
+        notes: 'Imported from project manifest',
+      }],
+    });
+    const fresh = sanitizePackageRecord(placeholder);
+    expect(fresh.latestVersion).toBe('');
+    expect(fresh.releases).toEqual([]);
+    expect(fresh.dailySeries).toEqual([]);
+    expect(computePackageHealth(fresh).pillars.at(-1)).toMatchObject({
+      score: 0,
+      detail: 'Advisories not checked',
+    });
+
+    const measured = {
+      ...fresh,
+      dailySeries: [makeDaily(today, 0, 0)],
+      channelHistoryThrough: { npm: today },
+      channelHistoryAt: { npm: new Date().toISOString() },
+      syncErrors: { npm: 'Rate limited (429)' },
+    };
+    expect(channelHasHistory(measured, 'npm')).toBe(true);
+    expect(channelHasHistory(measured, 'jsdelivr')).toBe(false);
+    expect(channelHistoryLabel(measured, 'npm')).toBe('Cached history · Rate limited (429)');
+  });
+
   it('formats numbers, compact units, percentages, trend colors, and dates', () => {
     expect(formatNumber(12345)).toBe('12,345');
     expect(formatCompact(950)).toBe('950');

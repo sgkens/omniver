@@ -171,6 +171,46 @@ describe('registries lookup, discovery, and live sync', () => {
     expect(phpDisc.some((d) => d.name === 'laravel/framework')).toBe(true);
   });
 
+  it('keeps the last successful sync when feeds fail and checks real 0.1.0 releases', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    let failing = false;
+    let queriedVersion: string | undefined;
+    const retryable = (status: number) => new Response(null, {
+      status,
+      headers: { 'retry-after': '0.001' },
+    });
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (failing) return retryable(503);
+      if (url.includes('api.npmjs.org/downloads/range/')) {
+        return mockJsonResponse({ downloads: [{ day: today, downloads: 0 }] });
+      }
+      if (url.includes('registry.npmjs.org/svelte')) {
+        return mockJsonResponse({ 'dist-tags': { latest: '0.1.0' }, time: { '0.1.0': `${today}T00:00:00Z` } });
+      }
+      if (url.includes('api.osv.dev/v1/query')) {
+        queriedVersion = JSON.parse(String(init?.body)).version;
+        return mockJsonResponse({});
+      }
+      return retryable(429);
+    }) as typeof fetch;
+
+    const synced = await syncPackageLive(makeBasePkg({ latestVersion: '' }));
+    expect(queriedVersion).toBe('0.1.0');
+    expect(synced.releases.map((release) => release.version)).toEqual(['0.1.0']);
+    expect(synced.advisoryCheck?.version).toBe('0.1.0');
+    expect(synced.channelHistoryThrough?.npm).toBe(today);
+    expect(synced.syncErrors?.jsdelivr).toBe('Rate limited (429)');
+
+    failing = true;
+    const retry = await syncPackageLive(synced);
+    expect(retry.lastSyncedAt).toBe(synced.lastSyncedAt);
+    expect(retry.lastSyncAttemptAt).toBeTruthy();
+    expect(retry.advisoryCheckFailed).toBe(true);
+    expect(retry.channelHistoryThrough?.npm).toBe(today);
+    expect(retry.syncErrors?.npm).toBe('Upstream HTTP 503');
+  });
+
   it('syncs JavaScript, Python, Rust, PHP, and Ruby packages live', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);

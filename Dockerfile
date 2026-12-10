@@ -12,6 +12,8 @@ RUN bun run build
 # Stage 2: Production Bun server
 FROM oven/bun:1-slim AS runner
 
+LABEL org.opencontainers.image.title="Omniver"
+
 WORKDIR /app
 
 ENV NODE_ENV=production \

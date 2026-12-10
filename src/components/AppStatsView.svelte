@@ -40,7 +40,7 @@
     syncing?: boolean;
     initialTab?: 'telemetry' | 'docs';
     onUpdateSettings: (next: AppSettings) => void;
-    onImportPackages: (incoming: PackageRecord[], archiveDaily?: HistoryDailyRow[]) => void;
+    onImportPackages: (incoming: PackageRecord[], archiveDaily?: HistoryDailyRow[]) => Promise<void>;
     onResetDefaultSnapshot: () => void;
     onSyncAll?: () => void;
   }
@@ -528,7 +528,7 @@
               API Hits by Registry Provider
             </h2>
             <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Live breakdown of how PkgPulse queries upstream package registries & advisories
+              Live breakdown of how Omniver queries upstream package registries & advisories
             </p>
           </div>
           <div class="flex items-center rounded-md border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-800 dark:bg-slate-950">

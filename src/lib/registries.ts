@@ -603,7 +603,7 @@ export async function discoverPackages(
           name: fullName,
           ecosystem: 'javascript' as const,
           scope: `@${item.scope}`,
-          version: item.latestVersion || '0.1.0',
+          version: item.latestVersion || '',
           description: item.description || '',
           source: 'jsr' as const,
           homepage: `https://jsr.io/${fullName}`,
@@ -629,7 +629,7 @@ export async function discoverPackages(
         name: g.name!,
         ecosystem: 'ruby' as const,
         scope: 'ruby',
-        version: g.version || '0.1.0',
+        version: g.version || '',
         description: g.info || '',
         source: 'rubygems' as const,
         homepage: g.homepage_uri || g.project_uri,
@@ -659,7 +659,7 @@ export async function discoverPackages(
         name: r.info.name,
         ecosystem: 'python',
         scope: 'python',
-        version: r.info.version || '0.1.0',
+        version: r.info.version || '',
         description: r.info.summary || '',
         source: 'pypi',
         homepage: r.info.home_page || r.info.project_url || urls.Homepage,
@@ -683,7 +683,7 @@ export async function discoverPackages(
         name: c.name!,
         ecosystem: 'rust' as const,
         scope: 'cargo',
-        version: c.max_stable_version || c.max_version || '0.1.0',
+        version: c.max_stable_version || c.max_version || '',
         description: c.description || '',
         source: 'cargo' as const,
         homepage: c.homepage || `https://crates.io/crates/${c.name}`,
@@ -827,7 +827,7 @@ export async function discoverPackages(
       name: p.name,
       ecosystem: 'javascript' as const,
       scope: parseScope(p.name, 'javascript'),
-      version: p.version || '0.1.0',
+      version: p.version || '',
       description: p.description || '',
       source: 'npm' as const,
       homepage: p.links?.homepage,
@@ -842,7 +842,6 @@ export async function discoverPackages(
  * @returns Initialized {@link PackageRecord}.
  */
 export function buildPackageRecordFromDiscovery(item: DiscoveredPackage): PackageRecord {
-  const today = new Date().toISOString().slice(0, 10);
   const isJsSource = item.source === 'npm' || item.source === 'jsr';
   return {
     id: `${slugId(item.name)}-${Date.now().toString(36)}`,
@@ -866,32 +865,8 @@ export function buildPackageRecordFromDiscovery(item: DiscoveredPackage): Packag
       psgallery: item.source === 'psgallery' ? item.name : undefined,
     },
     latestVersion: item.version,
-    dailySeries: [
-      {
-        date: today,
-        npm: 0,
-        jsr: 0,
-        jsdelivr: 0,
-        umd: 0,
-        rubygems: 0,
-        pypi: 0,
-        cargo: 0,
-        composer: 0,
-        nuget: 0,
-        choco: 0,
-        psgallery: 0,
-      },
-    ],
-    releases: [
-      {
-        id: `rel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        version: item.version,
-        date: today,
-        channel: item.source,
-        tag: 'latest',
-        notes: 'Added to PkgPulse tracker',
-      },
-    ],
+    dailySeries: [],
+    releases: [],
     lastSyncedAt: null,
     syncSource: 'manual',
   };
@@ -957,6 +932,7 @@ export async function syncPackagesWithPool(
  * @returns Updated and sanitized {@link PackageRecord}.
  */
 export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord> {
+  pkg = sanitizePackageRecord(pkg);
   const incomingDays = new Map<string, Partial<DailyMetricPoint>>();
   const newReleases: ReleaseEntry[] = [...pkg.releases];
   const syncStatus: Partial<Record<RegistryChannel, string>> = {};
@@ -1021,7 +997,9 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
         npmName = candidate;
         dlData = dlRes.data;
         metaData = metaRes.data;
-        delete syncErrors.npm;
+        if (dlRes.error) syncErrors.npm = `Downloads: ${dlRes.error}`;
+        else if (metaRes.error) syncErrors.npm = `Metadata: ${metaRes.error}`;
+        else delete syncErrors.npm;
         break;
       }
       if (dlRes.error || metaRes.error) {
@@ -1146,10 +1124,11 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
 
     // Fetch primary candidate first with period=all (full multi-year jsDelivr history since 2017)
     const primary = jsdCandidates[0];
-    const primaryStats = await fetchJsonWithTimeout<JsDelivrStatsResponse>(
+    const primaryResult = await fetchJsonDiagnostic<JsDelivrStatsResponse>(
       `https://data.jsdelivr.com/v1/stats/packages/${primary.type}/${primary.target}?period=all`,
       9500
     );
+    const primaryStats = primaryResult.data;
     if (primaryStats?.hits?.dates && (primaryStats.hits.total ?? 0) > 0) {
       jsdStats = primaryStats;
     } else {
@@ -1202,6 +1181,7 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
       }
     } else if (pkg.channels.jsdelivr) {
       syncStatus.jsdelivr = 'Unavailable';
+      syncErrors.jsdelivr = primaryResult.error || 'No daily hit history returned';
     }
 
     const resolvedJsdVer = extractJsDelivrLatestVersion(jsdMeta);
@@ -1331,15 +1311,17 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
 
   if (ecosystem === 'javascript' && umdName && !syncStatus.umd) {
     const normalizedUmd = normalizeJsScopeInput(umdName);
-    const unpkgPkg = await fetchJsonWithTimeout<NpmLatestResponse>(
+    const unpkgResult = await fetchJsonDiagnostic<NpmLatestResponse>(
       `https://unpkg.com/${normalizedUmd}/package.json`,
       5000
     );
+    const unpkgPkg = unpkgResult.data;
     if (unpkgPkg?.version) {
       syncStatus.umd = `Verified (${unpkgPkg.version})`;
       if (!latestVersion) latestVersion = unpkgPkg.version;
     } else {
       syncStatus.umd = 'Manual / Cached';
+      if (unpkgResult.error) syncErrors.umd = unpkgResult.error;
     }
   }
 
@@ -1485,14 +1467,16 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
   const pypiName = pkg.channels.pypi?.trim();
   if (pypiName) {
     const encodedPy = encodeURIComponent(pypiName);
-    const [pypiMeta, pypiOverall] = await Promise.all([
+    const [pypiMeta, historyResult] = await Promise.all([
       fetchJsonWithTimeout<PyPiPackageResponse>(`https://pypi.org/pypi/${encodedPy}/json`),
-      fetchJsonWithTimeout<PyPiStatsOverallResponse>(
+      fetchJsonDiagnostic<PyPiStatsOverallResponse>(
         `https://pypistats.org/api/packages/${encodedPy}/overall?mirrors=false`,
         7000
       ),
     ]);
 
+    const pypiOverall = historyResult.data;
+    if (!pypiOverall?.data?.length && historyResult.error) syncErrors.pypi = `Downloads: ${historyResult.error}`;
     if (pypiMeta?.info) {
       if (pypiMeta.info.summary) description = pypiMeta.info.summary;
       if (pypiMeta.info.license && pypiMeta.info.license.length < 48) {
@@ -2505,7 +2489,10 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
   const osvEco = osvEcosystemForPkg(ecosystem);
   const osvPkgName =
     (ecosystem === 'javascript' ? npmName : pkg.channels[primaryChannelForEcosystem(ecosystem)]) || pkg.name;
-  if (osvEco && osvPkgName && latestVersion && latestVersion !== '0.0.0' && latestVersion !== '0.1.0') {
+  let advisoryCheck = pkg.advisoryCheck?.version === latestVersion ? pkg.advisoryCheck : undefined;
+  let advisoryCheckFailed = false;
+  if (latestVersion !== pkg.latestVersion) advisories = undefined;
+  if (osvEco && osvPkgName && latestVersion) {
     const osvRes = await postJsonWithFallback<{ vulns?: OsvVulnRaw[] }>(
       'https://api.osv.dev/v1/query',
       {
@@ -2514,7 +2501,9 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
       },
       5500
     );
+    advisoryCheckFailed = !osvRes;
     if (osvRes) {
+      advisoryCheck = { version: latestVersion, checkedAt: new Date().toISOString() };
       const vulns = Array.isArray(osvRes.vulns) ? osvRes.vulns : [];
       advisories = vulns.slice(0, 8).map((v) => {
         const fixedEvent = v.affected?.[0]?.ranges?.[0]?.events?.find((ev) => ev.fixed);
@@ -2534,11 +2523,28 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
     npmBackfilledTo: npmFetchedStart,
   });
 
-  const hasRealReleases = newReleases.some((r) => r.notes !== 'Added to PkgPulse tracker');
-  const cleanedReleases = hasRealReleases
-    ? newReleases.filter((r) => r.notes !== 'Added to PkgPulse tracker')
-    : newReleases;
-  const sortedReleases = cleanedReleases
+  const attemptedAt = new Date().toISOString();
+  const channelHistoryAt = { ...pkg.channelHistoryAt };
+  const channelHistoryThrough = { ...pkg.channelHistoryThrough };
+  for (const [date, point] of incomingDays) {
+    for (const key of Object.keys(point)) {
+      if (key === 'date') continue;
+      const channel = key as RegistryChannel;
+      channelHistoryAt[channel] = attemptedAt;
+      if (date > (channelHistoryThrough[channel] ?? '')) channelHistoryThrough[channel] = date;
+    }
+  }
+  for (const channel of Object.keys(pkg.channels) as RegistryChannel[]) {
+    if (!pkg.channels[channel]) continue;
+    const status = syncStatus[channel];
+    if (!status || /unavailable|cached|no download data/i.test(status)) {
+      syncErrors[channel] ??= 'No current data returned';
+    }
+  }
+  const receivedData = incomingDays.size > 0 ||
+    Object.values(syncStatus).some((status) => /synced|verified/i.test(status)) ||
+    latestVersion !== pkg.latestVersion || newReleases.length > pkg.releases.length;
+  const sortedReleases = newReleases
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 40);
 
@@ -2556,13 +2562,18 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
     repoHealth,
     bundleMetrics,
     advisories,
+    advisoryCheck,
+    advisoryCheckFailed,
     versionBreakdown,
     dailySeries: hotSeries,
     releases: sortedReleases,
-    lastSyncedAt: new Date().toISOString(),
-    syncSource: 'live',
+    lastSyncedAt: receivedData ? attemptedAt : pkg.lastSyncedAt,
+    lastSyncAttemptAt: attemptedAt,
+    syncSource: receivedData ? 'live' : pkg.syncSource,
+    channelHistoryAt,
+    channelHistoryThrough,
     syncStatus,
-    ...(Object.keys(syncErrors).length > 0 ? { syncErrors } : {}),
+    syncErrors,
   });
 }
 

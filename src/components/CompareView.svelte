@@ -24,9 +24,10 @@
   import {
     buildMonthlySeries,
     computePackageHealth,
+    packageHasVolume,
+    packageHasCdn,
     computePackageStats,
     ecosystemLabel,
-    ecosystemTelemetryMode,
     formatCompact,
     formatNumber,
     formatSignedPct,
@@ -427,9 +428,10 @@
   ];
 
   function buildTimelineOptions(): ApexOptions {
-    const isBar = timelineChartType === 'bar' || timelineChartType === 'stackedBar';
-    const isStacked = timelineChartType === 'stackedBar';
-    const apexType: 'line' | 'area' | 'bar' = isBar ? 'bar' : timelineChartType;
+    const kind = timelineChartType;
+    const isBar = kind === 'bar' || kind === 'stackedBar';
+    const isStacked = kind === 'stackedBar';
+    const apexType: 'line' | 'area' | 'bar' = kind === 'stackedBar' ? 'bar' : kind;
     const colors = timelineSeries.map((s) => s.color);
 
     return {
@@ -1093,7 +1095,11 @@
             {/each}
           </div>
         </div>
-        <div class="mt-3 w-full" style="min-height: 260px" bind:this={breakdownContainer}></div>
+        {#if comparedPackages.some((pkg) => packageHasVolume(pkg))}
+          <div class="mt-3 w-full" style="min-height: 260px" bind:this={breakdownContainer}></div>
+        {:else}
+          <p class="py-9 text-center text-xs text-slate-500 dark:text-slate-400">Daily history unavailable for the selected packages.</p>
+        {/if}
       </section>
 
       <section class="rounded-lg border border-slate-200 bg-white lg:col-span-3 dark:border-slate-800 dark:bg-slate-900">
@@ -1126,7 +1132,7 @@
                 {@const health = computePackageHealth(pkg)}
                 {@const advCount = pkg.advisories?.length ?? 0}
                 {@const reach = selectedEcosystem === 'javascript' ? st.cdnHits30d : pkg.lifetimeDownloads}
-                {@const isCumulativeZero = ecosystemTelemetryMode(selectedEcosystem) === 'cumulative' && st.total30d === 0}
+                {@const hasVolume = packageHasVolume(pkg)}
                 <tr
                   onclick={() => onSelectPackage(pkg)}
                   class="cursor-pointer transition-colors hover:bg-slate-50/90 dark:hover:bg-slate-800/50"
@@ -1141,13 +1147,13 @@
                     </div>
                   </td>
                   <td class="px-3 py-2.5 font-mono text-slate-600 tabular-nums whitespace-nowrap dark:text-slate-300">
-                    v{pkg.latestVersion || '0.0.0'}
+                    {pkg.latestVersion ? `v${pkg.latestVersion}` : 'Unknown'}
                   </td>
                   <td
                     class="px-3 py-2.5 text-right font-mono font-medium text-slate-900 tabular-nums whitespace-nowrap dark:text-slate-100"
-                    title={isCumulativeZero ? 'Daily history not provided by registry; see Lifetime column' : formatNumber(st.total30d)}
+                    title={!hasVolume ? 'Daily history unavailable for this period' : formatNumber(st.total30d)}
                   >
-                    <div>{isCumulativeZero ? '—' : formatCompact(st.total30d)}</div>
+                    <div>{!hasVolume ? '—' : formatCompact(st.total30d)}</div>
                     {#if selectedEcosystem === 'javascript' && st.total30d > 0}
                       <div class="mt-0.5 text-[10px] font-normal text-slate-400 dark:text-slate-500">
                         npm {formatCompact(st.npm30d)}{st.jsdelivr30d > 0 ? ` · jsD ${formatCompact(st.jsdelivr30d)}` : ''}{st.jsr30d > 0 ? ` · JSR ${formatCompact(st.jsr30d)}` : ''}{st.umd30d > 0 ? ` · UMD ${formatCompact(st.umd30d)}` : ''}
@@ -1155,13 +1161,13 @@
                     {/if}
                   </td>
                   <td class="px-3 py-2.5 text-right font-mono text-slate-600 tabular-nums whitespace-nowrap dark:text-slate-300">
-                    {reach ? formatCompact(reach) : '—'}
+                    {reach !== undefined && (selectedEcosystem !== 'javascript' || packageHasCdn(pkg)) ? formatCompact(reach) : '—'}
                   </td>
                   <td
                     class="px-3 py-2.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap"
                     style="color: {trendColor(st.trendPct, dark)}"
                   >
-                    {formatSignedPct(st.trendPct)}
+                    {hasVolume ? formatSignedPct(st.trendPct) : '—'}
                   </td>
                   <td class="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                     <span
@@ -1171,7 +1177,7 @@
                           ? 'text-amber-600 dark:text-amber-400'
                           : 'text-rose-600 dark:text-rose-400'}"
                     >
-                      {health.score}
+                      {pkg.lastSyncedAt || pkg.releases.length ? health.score : '—'}
                     </span>
                     {#if advCount > 0}
                       <span class="ml-1 text-[10px] text-rose-500">({advCount} CVE)</span>

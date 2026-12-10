@@ -144,9 +144,10 @@
       data: months.map((m) => m[ch.key] ?? 0),
     }));
     const colors = presentChannels.map((ch) => ch.color);
-    const isBar = chartType === 'bar' || chartType === 'stackedBar';
-    const isStacked = chartType === 'stackedBar';
-    const apexType: 'area' | 'line' | 'bar' = isBar ? 'bar' : chartType;
+    const kind = chartType;
+    const isBar = kind === 'bar' || kind === 'stackedBar';
+    const isStacked = kind === 'stackedBar';
+    const apexType: 'area' | 'line' | 'bar' = kind === 'stackedBar' ? 'bar' : kind;
 
     return {
       chart: {
