@@ -2413,10 +2413,9 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
           if (!r.tag_name) continue;
           const ver = r.tag_name.replace(/^v/i, '');
           const snippet = (r.body || r.name || '')
-            .replace(/\r?\n+/g, ' ')
-            .replace(/[#*`]/g, '')
+            .replace(/\r\n/g, '\n')
             .trim()
-            .slice(0, 180);
+            .slice(0, 4000);
           if (snippet) notesByVer.set(ver, snippet);
 
           if (r.published_at && newReleases.length <= 2) {
@@ -2473,10 +2472,9 @@ export async function syncPackageLive(pkg: PackageRecord): Promise<PackageRecord
           if (!r.tag_name) continue;
           const ver = r.tag_name.replace(/^v/i, '');
           const snippet = (r.description || r.name || '')
-            .replace(/\r?\n+/g, ' ')
-            .replace(/[#*`]/g, '')
+            .replace(/\r\n/g, '\n')
             .trim()
-            .slice(0, 180);
+            .slice(0, 4000);
           if (snippet) notesByVer.set(ver, snippet);
 
           if (r.released_at && newReleases.length <= 2) {

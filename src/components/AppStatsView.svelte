@@ -427,15 +427,15 @@
           : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'}"
       >
         <BookOpen class="h-3.5 w-3.5" />
-        Docs & GitLab Pages
+        Exports & Badges
       </button>
     </div>
 
     <div class="flex flex-wrap items-center gap-2 text-xs">
       <span class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
         {#if isOnline}
-          <Wifi class="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span>Online</span>
+          <Globe class="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+          <span>Connected</span>
         {:else}
           <WifiOff class="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
           <span>Offline Cache</span>

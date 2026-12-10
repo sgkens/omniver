@@ -219,6 +219,7 @@ export type CompareBreakdownKind = 'bar' | 'donut' | 'radar';
 
 export interface AppSettings {
   theme: ThemeMode;
+  lastDarkTheme?: Exclude<ThemeMode, 'system' | 'light'>;
   accentColor?: AccentColor;
   gitlabNamespace: string;
   gitlabRepo: string;

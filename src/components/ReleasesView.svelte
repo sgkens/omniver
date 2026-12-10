@@ -142,7 +142,7 @@
               </div>
               {#if row.notes && !isExpanded}
                 <p class="mt-1 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                  {row.notes}
+                  {row.notes.replace(/\r?\n+/g, ' ').replace(/[#*`]/g, '')}
                 </p>
               {/if}
             </button>

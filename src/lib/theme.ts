@@ -142,6 +142,13 @@ export function applyThemeAndAccent(theme: ThemeMode, accent: AccentColor = 'blu
   const root = document.documentElement;
   root.classList.toggle('dark', dark);
   root.setAttribute('data-theme', effective);
+  root.style.colorScheme = dark ? 'dark' : 'light';
+  root.style.backgroundColor = '';
+  try {
+    localStorage.setItem('pkgpulse:theme', theme);
+  } catch {
+    // ignore storage errors
+  }
 
   const preset = ACCENT_PRESETS.find((p) => p.id === accent) ?? ACCENT_PRESETS[0];
   root.style.setProperty('--accent-500', preset.c500);

@@ -319,9 +319,8 @@
 </script>
 
 <div class="space-y-6">
-  <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-    <!-- Offline Storage, Snapshots & Time-Series Exports -->
-    <section use:inView={{ delay: 0 }} class="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+  <!-- Offline Storage, Snapshots & Time-Series Exports -->
+  <section use:inView={{ delay: 0 }} class="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
       <h2 class="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">
         Persistent Storage & Data Exports
       </h2>
@@ -331,7 +330,7 @@
           : 'Running in static/offline mode — series, advisories, and releases persist in browser IndexedDB and export to JSON, CSV, or Markdown.'}
       </p>
 
-      <div class="mt-4 grid grid-cols-3 gap-3">
+      <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div class="rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
           <div class="text-[11px] text-slate-500 dark:text-slate-400">Storage Engine</div>
           <div class="mt-1 truncate text-xs font-semibold text-slate-900 dark:text-slate-100" title={storageBackend?.label ?? 'Browser IndexedDB'}>
@@ -452,8 +451,7 @@
           </div>
         {/if}
       </div>
-    </section>
-  </div>
+  </section>
 
   <!-- Readme Shield Badge Generator -->
   {#if packages.length > 0 && badgePackage}

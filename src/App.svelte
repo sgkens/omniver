@@ -679,8 +679,11 @@
   const isDark = $derived(isDarkTheme(settings.theme));
 
   async function toggleTheme() {
-    const nextTheme = isDark ? 'light' : 'dark';
-    settings = { ...settings, theme: nextTheme };
+    const nextTheme = isDark ? 'light' : (settings.lastDarkTheme ?? 'dark');
+    const lastDarkTheme = isDark && settings.theme !== 'system' && settings.theme !== 'light'
+      ? settings.theme
+      : settings.lastDarkTheme;
+    settings = { ...settings, theme: nextTheme, lastDarkTheme };
     applyThemeAndAccent(nextTheme, settings.accentColor ?? 'blue');
     await saveSettings(settings);
   }
@@ -692,9 +695,13 @@
   }
 
   async function handleUpdateSettings(next: AppSettings) {
-    settings = next;
-    applyThemeAndAccent(next.theme, next.accentColor ?? 'blue');
-    await saveSettings(next);
+    const lastDarkTheme =
+      next.theme !== 'system' && next.theme !== 'light'
+        ? next.theme
+        : (next.lastDarkTheme ?? settings.lastDarkTheme);
+    settings = { ...next, lastDarkTheme };
+    applyThemeAndAccent(settings.theme, settings.accentColor ?? 'blue');
+    await saveSettings(settings);
   }
 
   async function handleSyncOne(pkg: PackageRecord) {
