@@ -9,13 +9,13 @@
 
 </div>
 
-Omniver images use the existing `sgkens/omniver` Docker Hub address. Existing installations can keep their service names and volumes.
+To upgrade a PkgPulse installation, switch the image to `sgkens/omniver` and reuse your existing service names, data volumes, and database path.
 
 Running on Bun with built-in SQLite persistence (or optional Turso / PostgreSQL) and a server-side `/api/proxy` for CORS-restricted registries.
 
 - **Image:** `sgkens/omniver:latest` (`linux/amd64`, `linux/arm64`)
 - **Port:** `3000`
-- **Data Volume:** `/app/data` (SQLite database stored at `/app/data/omniver.db` by default)
+- **Data Volume:** `/app/data` (SQLite database stored at `/app/data/pkgpulse.db` by default)
 - **Healthcheck:** `GET /api/storage/health`
 - **User:** Non-root `bun` (`uid: 1000`, `gid: 1000`)
 
@@ -60,7 +60,7 @@ services:
             NODE_ENV: production
             PORT: 3000
             STORAGE_DRIVER: auto
-            SQLITE_PATH: /app/data/omniver.db
+            SQLITE_PATH: /app/data/pkgpulse.db
         volumes:
             - ./data:/app/data
         healthcheck:
@@ -129,7 +129,7 @@ volumes:
 | :--------------------------- | :--------------------- | :------------------------------------------------------------------------ |
 | `PORT`                       | `3000`                 | HTTP server port                                                          |
 | `STORAGE_DRIVER`             | `auto`                 | `auto`, `sqlite`, `turso`, `postgres`, or `disabled`                      |
-| `SQLITE_PATH`                | `/app/data/omniver.db` | Local SQLite file path when using `sqlite`                                |
+| `SQLITE_PATH`                | `/app/data/pkgpulse.db` | Local SQLite file path when using `sqlite`                                |
 | `TURSO_DATABASE_URL`         | —                      | Hosted libSQL / Turso URL                                                 |
 | `TURSO_AUTH_TOKEN`           | —                      | Turso auth token                                                          |
 | `DATABASE_URL`               | —                      | PostgreSQL connection string (`postgresql://user:pass@host:5432/omniver`) |

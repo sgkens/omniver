@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
-  DOCKERHUB_IMAGE: sgkens/pkgpulse
+  DOCKERHUB_IMAGE: sgkens/omniver
 
 jobs:
   checks:
