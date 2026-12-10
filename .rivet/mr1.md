@@ -4,8 +4,8 @@ Rivet Merge Request Template `Version 1`
 
 |                               |              |
 | ----------------------------- | ------------ |
-| **Generated Date:**           | `2026-12-11 00:34:01`  |
-| **Commit logs parsed:**       | `7` |
+| **Generated Date:**           | `2026-12-11 02:44:16`  |
+| **Commit logs parsed:**       | `3` |
 | **Gitlab Merge Link:**        | `link here`  |
 | **Gitlab Merge Request IID:** | `id here`    |
 
@@ -20,7 +20,7 @@ Rivet Merge Request Template `Version 1`
 
 |                |                       |
 | -------------- | --------------------- |
-| Title:         | `Release (patch) PkgPulse 0.2.2` |
+| Title:         | `Release (minor) Omniver 0.2.2` |
 | Source branch: | `develop`       |
 | Target branch: | `main`       |
 
@@ -34,19 +34,15 @@ Rivet Merge Request Template `Version 1`
 
 ## **Change range**
 
-All changes after `v0.2.1-release` through the current `develop` branch.
+All changes after `v0.2.2-release` through the current `develop` branch.
 
 ## **Summary**
 
 <!-- rivet:mr-changes:start -->
 
-- Add release-notes.md. ([c504a69](https://gitlab.com/sgkens/pkgpulse/-/commit/c504a69b898e3ee2b14dc9d8695108ffde990582) — @sgkens)
-- Add rivet shim to pre release docs and metadata. ([fb98dfd](https://gitlab.com/sgkens/pkgpulse/-/commit/fb98dfdbc0608c03760b14a764f69778250aea73) — @sgkens)
-- Generate changelog via rivet. ([b1f335b](https://gitlab.com/sgkens/pkgpulse/-/commit/b1f335b890967bcc1dc26291dcf06f8e87bae88a) — @sgkens)
-- Add .rivet repo_config.json and repo_meta.json. ([988d4cf](https://gitlab.com/sgkens/pkgpulse/-/commit/988d4cf60dea5bcc322ddc6a338a80382cf4f03b) — @sgkens)
-- Sync Postgres, auth, and Bun runtime settings across env, Docker, K8s, and CI. ([052c5cc](https://gitlab.com/sgkens/pkgpulse/-/commit/052c5cc5080ce7c5fc0c71c411ec307a55491339) — @sgkens)
-- V0.2.2 — modularize registries, add JSDoc, expand test coverage & Codecov config. ([8fd9b8a](https://gitlab.com/sgkens/pkgpulse/-/commit/8fd9b8af73a03a5175b3586898d1148a9fa0db03) — @sgkens)
-- Set GH_REPO for GitHub Release step without checkout. ([4499d1c](https://gitlab.com/sgkens/pkgpulse/-/commit/4499d1cc324e4b6535abcce410704cda58448926) — @sgkens)
+- Rebrand as Omniver and improve package tracking. ([0fa5e45](https://gitlab.com/sgkens/pkgpulse/-/commit/0fa5e456cc023d65fb31444334946fe297c3a634) — @sgkens)
+- Preserve release markdown, prevent FOUC flash, fix dark theme toggle & full-width exports. ([1ba724e](https://gitlab.com/sgkens/pkgpulse/-/commit/1ba724efbe1f25e9cd96c96b55210a1958dd12c5) — @sgkens)
+- Add typeflow stats, themes, release markdown viewer, badge config & clean snapshot. ([879a618](https://gitlab.com/sgkens/pkgpulse/-/commit/879a61881ee4ec89c03039362f0f3f6506a8e8ef) — @sgkens)
 
 <!-- rivet:mr-changes:end -->
 
