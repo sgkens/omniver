@@ -1,5 +1,5 @@
-# Stage 1: Build the static Svelte + Vite frontend with Bun
-FROM oven/bun:1-slim AS builder
+# Stage 1: Build the static Svelte + Vite frontend with Bun (on host platform, output is arch-independent)
+FROM --platform=$BUILDPLATFORM oven/bun:1-slim AS builder
 
 WORKDIR /app
 

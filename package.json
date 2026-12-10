@@ -1,42 +1,42 @@
 {
-  "name": "pkgpulse",
-  "private": true,
-  "version": "1.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "bun --watch server.ts",
-    "start": "bun server.ts",
-    "build": "bunx --bun vite build",
-    "preview": "bunx --bun vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "bunx tsc --noEmit && bun scripts/check-svelte.mjs",
-    "typecheck:server": "bunx tsc --noEmit --ignoreConfig --target ES2022 --module ESNext --moduleResolution bundler --types vite/client,node --allowImportingTsExtensions --skipLibCheck server.ts server/db.ts server/syncQueue.ts server/alerts.ts server/scheduler.ts server/auth.ts",
-    "test": "bun test",
-    "test:coverage": "bun test --coverage --coverage-reporter=lcov"
-  },
-  "dependencies": {
-    "@libsql/client": "^0.18.0",
-    "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "@tailwindcss/vite": "^4.3.3",
-    "@types/pg": "^8.23.1",
-    "apexcharts": "^8.10.0",
-    "dotenv": "^17.2.3",
-    "express": "^4.21.2",
-    "lucide-svelte": "^1.0.1",
-    "motion": "^12.23.24",
-    "pg": "^8.23.1",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.7.9",
-    "vite": "^8.3.0",
-    "vite-plugin-pwa": "^2.0.0"
-  },
-  "devDependencies": {
-    "@types/node": "^22.14.0",
-    "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
-    "tailwindcss": "^4.3.3",
-    "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
-  }
+    "name": "pkgpulse",
+    "private": true,
+    "version": "0.2.1",
+    "type": "module",
+    "scripts": {
+        "dev": "bun --watch server.ts",
+        "start": "bun server.ts",
+        "build": "bunx --bun vite build",
+        "preview": "bunx --bun vite preview",
+        "clean": "rm -rf dist server.js",
+        "lint": "bunx tsc --noEmit && bun scripts/check-svelte.mjs",
+        "typecheck:server": "bunx tsc --noEmit --ignoreConfig --target ES2022 --module ESNext --moduleResolution bundler --types vite/client,node --allowImportingTsExtensions --skipLibCheck server.ts server/db.ts server/syncQueue.ts server/alerts.ts server/scheduler.ts server/auth.ts",
+        "test": "bun test",
+        "test:coverage": "bun test --coverage --coverage-reporter=lcov"
+    },
+    "dependencies": {
+        "@libsql/client": "^0.18.0",
+        "@sveltejs/vite-plugin-svelte": "^7.3.3",
+        "@tailwindcss/vite": "^4.3.3",
+        "@types/pg": "^8.23.1",
+        "apexcharts": "^8.10.0",
+        "dotenv": "^17.2.3",
+        "express": "^4.21.2",
+        "lucide-svelte": "^1.0.1",
+        "motion": "^12.23.24",
+        "pg": "^8.23.1",
+        "svelte": "^5.60.2",
+        "svelte-check": "^4.7.9",
+        "vite": "^8.3.0",
+        "vite-plugin-pwa": "^2.0.0"
+    },
+    "devDependencies": {
+        "@types/node": "^22.14.0",
+        "autoprefixer": "^10.4.21",
+        "esbuild": "^0.25.0",
+        "tailwindcss": "^4.3.3",
+        "tsx": "^4.21.0",
+        "typescript": "^7.0.2",
+        "@types/express": "^4.17.21"
+    }
 }
