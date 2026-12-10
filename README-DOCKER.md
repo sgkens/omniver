@@ -80,6 +80,45 @@ services:
 docker compose up -d
 ```
 
+### `docker compose` with PostgreSQL
+
+```yaml
+services:
+    postgres:
+        image: postgres:16-alpine
+        environment:
+            POSTGRES_USER: pkgpulse
+            POSTGRES_PASSWORD: change-me
+            POSTGRES_DB: pkgpulse
+        volumes:
+            - pgdata:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U pkgpulse"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+        restart: unless-stopped
+
+    pkgpulse:
+        image: sgkens/pkgpulse:latest
+        depends_on:
+            postgres:
+                condition: service_healthy
+        ports:
+            - "3000:3000"
+        environment:
+            NODE_ENV: production
+            PORT: 3000
+            STORAGE_DRIVER: postgres
+            DATABASE_URL: postgresql://pkgpulse:change-me@postgres:5432/pkgpulse
+            # PG_SSL: "true"                    # enable for hosted Postgres (Neon, RDS, Cloud SQL, etc.)
+            # PG_SSL_REJECT_UNAUTHORIZED: "false" # optional for self-signed TLS certificates
+        restart: unless-stopped
+
+volumes:
+    pgdata:
+```
+
 ---
 
 ## Environment Variables
@@ -91,11 +130,13 @@ docker compose up -d
 | `SQLITE_PATH`             | `/app/data/pkgpulse.db` | Local SQLite file path when using `sqlite`                                |
 | `TURSO_DATABASE_URL`      | —                       | Hosted libSQL / Turso URL                                                 |
 | `TURSO_AUTH_TOKEN`        | —                       | Turso auth token                                                          |
-| `DATABASE_URL`            | —                       | PostgreSQL connection string (`postgres://...`)                           |
+| `DATABASE_URL`            | —                       | PostgreSQL connection string (`postgresql://user:pass@host:5432/pkgpulse`) |
 | `PG_SSL`                  | —                       | Set `true` or `require` for TLS Postgres connections                      |
+| `PG_SSL_REJECT_UNAUTHORIZED` | `true`               | Set `false` to allow self-signed TLS certificates with `PG_SSL`           |
 | `PKGPULSE_WRITE_TOKEN`    | —                       | Optional Bearer token required for write APIs                             |
 | `PKGPULSE_AUTH_ENABLED`   | `false`                 | Set `true` to enforce multi-user RBAC (`admin`/`editor`/`viewer`)         |
 | `PKGPULSE_SESSION_SECRET` | random                  | HMAC secret for signing session cookies                                   |
+| `PKGPULSE_INSECURE_COOKIE` | `0`                    | Set `1` to allow session cookies over plain HTTP in production            |
 | `AUTO_SYNC_CRON_HOURS`    | `0`                     | Built-in background sync interval in hours (`0` disables)                 |
 | `ALERT_WEBHOOK_URL`       | —                       | Slack/Discord/JSON webhook URL for CVE, deprecation, stale & swing alerts |
 | `GITHUB_TOKEN`            | —                       | Optional token for higher GitHub API & GitHub Packages rate limits        |

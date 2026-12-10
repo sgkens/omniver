@@ -49,13 +49,13 @@ PkgPulse tracks download volume, CDN hits, version adoption, repository health, 
 ### 1. Install Dependencies
 
 ```bash
-npm install
+bun install
 ```
 
 ### 2. Run in Development (`server.ts` + Vite HMR + Local SQLite)
 
 ```bash
-npm run dev
+bun run dev
 ```
 
 Opens at `http://localhost:3000`. Automatically initializes `./data/pkgpulse.db` (SQLite), mounts `/api/storage/*` persistence routes, and provides `/api/proxy` for CORS-blocked registries (Chocolatey, PSGallery, BestGems, PyPIStats, etc.).
@@ -84,7 +84,7 @@ kubectl apply -k k8s/
 ### 4. Static Build (GitHub Pages / GitLab Pages / Cloudflare Pages)
 
 ```bash
-VITE_BASE="/<repo-name>/" npm run build
+VITE_BASE="/<repo-name>/" bun run build
 ```
 
 Deploy the generated `dist/` folder to GitHub Pages, GitLab Pages, or static Cloudflare Pages (with `VITE_BASE=/`). When no `server.ts` backend is present, PkgPulse automatically runs in **offline-first browser IndexedDB** mode seeded by `public/snapshot.json` and routes CORS-restricted lookups through public relay fallbacks.
@@ -108,7 +108,7 @@ node scripts/update-snapshot.mjs --db
 
 Refreshes telemetry in `public/snapshot.json` with zero external runtime dependencies.
 
-> **Deployment Scope:** PkgPulse officially targets **Self-Hosted Node/Docker (`server.ts`)** and **Static SPA Hosting (`dist/`)**. Edge/serverless worker runtimes (Cloudflare Workers/D1, Vercel Edge, Netlify Functions) are intentionally out of scope to keep the server single-runtime and maintainable.
+> **Deployment Scope:** PkgPulse officially targets **Self-Hosted Bun/Docker (`server.ts`)** and **Static SPA Hosting (`dist/`)**. Edge/serverless worker runtimes (Cloudflare Workers/D1, Vercel Edge, Netlify Functions) are intentionally out of scope to keep the server single-runtime and maintainable.
 
 ---
 
@@ -132,9 +132,17 @@ See `.env.example`:
 | `SQLITE_PATH`          | Path to local SQLite file (confined to workspace unless `ALLOW_EXTERNAL_SQLITE_PATH` is set) | `./data/pkgpulse.db`   |
 | `TURSO_DATABASE_URL`   | Turso / libSQL connection URL (`libsql://...` or `https://...`)                              | —                      |
 | `TURSO_AUTH_TOKEN`     | Turso authentication token                                                                   | —                      |
-| `DATABASE_URL`         | PostgreSQL connection string (`postgres://...` / `postgresql://...`)                         | —                      |
-| `PG_SSL`               | PostgreSQL SSL toggle (`true` \| `require` \| `false`)                                       | Auto-detected from URL |
-| `PKGPULSE_WRITE_TOKEN` | Optional Bearer token required for `PUT`/`POST`/`DELETE` calls to `/api/storage/*`           | Unset (open)           |
+| `DATABASE_URL`               | PostgreSQL connection string (`postgres://...` / `postgresql://...`)                         | —                      |
+| `PG_SSL`                     | PostgreSQL SSL toggle (`true` \| `require` \| `false`)                                       | Auto-detected from URL |
+| `PG_SSL_REJECT_UNAUTHORIZED` | Set `false` to allow self-signed TLS certificates when `PG_SSL` is enabled                   | `true`                 |
+| `PKGPULSE_WRITE_TOKEN`       | Optional Bearer token required for `PUT`/`POST`/`DELETE` calls to `/api/storage/*`           | Unset (open)           |
+| `PKGPULSE_AUTH_ENABLED`      | Set `true` to enforce multi-user RBAC (`admin` \| `editor` \| `viewer`)                      | `false`                |
+| `PKGPULSE_SESSION_SECRET`    | HMAC secret for signing session cookies                                                      | Random per boot        |
+| `PKGPULSE_INSECURE_COOKIE`   | Set `1` to allow session cookies over plain HTTP in production                               | `0`                    |
+| `AUTO_SYNC_CRON_HOURS`       | Built-in background sync interval in hours (`0` disables)                                    | `0`                    |
+| `ALERT_WEBHOOK_URL`          | Slack/Discord/JSON webhook URL for CVE, deprecation, stale & volume swing alerts             | —                      |
+| `GITHUB_TOKEN`               | Optional token for higher GitHub API & GitHub Packages rate limits                           | —                      |
+| `GITLAB_TOKEN`               | Optional token for private GitLab Package Registry lookups                                   | —                      |
 
 ---
 

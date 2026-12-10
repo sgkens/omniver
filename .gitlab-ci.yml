@@ -1,4 +1,4 @@
-image: node:22-alpine
+image: oven/bun:1-alpine
 
 cache:
   paths:
@@ -7,8 +7,8 @@ cache:
 pages:
   stage: deploy
   script:
-    - npm ci
-    - VITE_BASE="/${CI_PROJECT_NAME}/" npm run build
+    - bun install --frozen-lockfile
+    - VITE_BASE="/${CI_PROJECT_NAME}/" bun run build
     - rm -rf public
     - mv dist public
   artifacts:

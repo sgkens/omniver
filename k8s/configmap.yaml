@@ -7,3 +7,5 @@ data:
   PORT: "3000"
   STORAGE_DRIVER: "auto"
   SQLITE_PATH: "/app/data/pkgpulse.db"
+  AUTO_SYNC_CRON_HOURS: "0"
+  PKGPULSE_AUTH_ENABLED: "false"
