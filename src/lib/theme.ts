@@ -1,4 +1,49 @@
-import type { AccentColor } from './types';
+import type { AccentColor, ThemeMode } from './types';
+
+/** Metadata for a selectable appearance theme preset. */
+export interface ThemePreset {
+  id: ThemeMode;
+  label: string;
+  isDark: boolean;
+  swatch: string;
+}
+
+/** Built-in appearance themes including system auto-detection and curated dark palettes. */
+export const THEME_PRESETS: ThemePreset[] = [
+  { id: 'system', label: 'System (Auto)', isDark: false, swatch: '#64748b' },
+  { id: 'light', label: 'Light', isDark: false, swatch: '#f8fafc' },
+  { id: 'dark', label: 'Slate Dark', isDark: true, swatch: '#0f172a' },
+  { id: 'dark-led', label: 'Dark LED (OLED)', isDark: true, swatch: '#000000' },
+  { id: 'tokyo-night', label: 'Tokyo Night', isDark: true, swatch: '#1a1b26' },
+  { id: 'dracula', label: 'Dracula', isDark: true, swatch: '#282a36' },
+  { id: 'nord', label: 'Nord', isDark: true, swatch: '#2e3440' },
+  { id: 'catppuccin-mocha', label: 'Catppuccin Mocha', isDark: true, swatch: '#1e1e2e' },
+  { id: 'gruvbox-dark', label: 'Gruvbox Dark', isDark: true, swatch: '#282828' },
+];
+
+/**
+ * Resolves `'system'` to `'dark'` or `'light'` using `prefers-color-scheme`,
+ * or returns the explicit {@link ThemeMode} unchanged.
+ *
+ * @param theme - Selected {@link ThemeMode}.
+ * @returns Concrete theme ID (never `'system'`).
+ */
+export function resolveEffectiveTheme(theme: ThemeMode): Exclude<ThemeMode, 'system'> {
+  if (theme !== 'system') return theme;
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+    return 'dark';
+  }
+  return 'light';
+}
+
+/**
+ * Returns `true` when the resolved theme is a dark palette.
+ *
+ * @param theme - Selected {@link ThemeMode}.
+ */
+export function isDarkTheme(theme: ThemeMode): boolean {
+  return resolveEffectiveTheme(theme) !== 'light';
+}
 
 /** CSS color token preset for an {@link AccentColor} theme option. */
 export interface AccentPreset {
@@ -84,20 +129,31 @@ export const ACCENT_PRESETS: AccentPreset[] = [
 ];
 
 /**
- * Applies light/dark mode and CSS custom properties for the chosen {@link AccentColor} to `document.documentElement`.
+ * Applies light/dark mode, `data-theme` attribute, and CSS custom properties for the chosen
+ * {@link ThemeMode} and {@link AccentColor} to `document.documentElement`.
  *
- * @param theme - Active color scheme (`'light'` or `'dark'`).
+ * @param theme - Active theme mode (`'system'`, `'light'`, `'dark'`, `'dark-led'`, `'tokyo-night'`, etc.).
  * @param accent - Accent color identifier (defaults to `'blue'`).
  */
-export function applyThemeAndAccent(theme: 'light' | 'dark', accent: AccentColor = 'blue') {
+export function applyThemeAndAccent(theme: ThemeMode, accent: AccentColor = 'blue') {
   if (typeof document === 'undefined') return;
+  const effective = resolveEffectiveTheme(theme);
+  const dark = effective !== 'light';
   const root = document.documentElement;
-  root.classList.toggle('dark', theme === 'dark');
+  root.classList.toggle('dark', dark);
+  root.setAttribute('data-theme', effective);
+  root.style.colorScheme = dark ? 'dark' : 'light';
+  root.style.backgroundColor = '';
+  try {
+    localStorage.setItem('pkgpulse:theme', theme);
+  } catch {
+    // ignore storage errors
+  }
 
   const preset = ACCENT_PRESETS.find((p) => p.id === accent) ?? ACCENT_PRESETS[0];
   root.style.setProperty('--accent-500', preset.c500);
   root.style.setProperty('--accent-600', preset.c600);
   root.style.setProperty('--accent-700', preset.c700);
-  root.style.setProperty('--accent-soft', theme === 'dark' ? preset.softDark : preset.softLight);
-  root.style.setProperty('--accent-text', theme === 'dark' ? preset.textDark : preset.textLight);
+  root.style.setProperty('--accent-soft', dark ? preset.softDark : preset.softLight);
+  root.style.setProperty('--accent-text', dark ? preset.textDark : preset.textLight);
 }

@@ -1,9 +1,9 @@
 /**
- * Shared TypeScript domain types for PkgPulse ecosystems, registry channels,
+ * Shared TypeScript domain types for Omniver ecosystems, registry channels,
  * daily/monthly telemetry series, health scorecards, alerts, and storage payloads.
  */
 
-/** Supported package ecosystems tracked by PkgPulse. */
+/** Supported package ecosystems tracked by Omniver. */
 export type Ecosystem =
   | 'javascript'
   | 'ruby'
@@ -160,6 +160,11 @@ export interface PackageRecord {
   repoHealth?: RepoHealth;
   bundleMetrics?: BundleMetrics;
   advisories?: SecurityAdvisory[];
+  advisoryCheck?: { version: string; checkedAt: string };
+  advisoryCheckFailed?: boolean;
+  lastSyncAttemptAt?: string;
+  channelHistoryAt?: Partial<Record<RegistryChannel, string>>;
+  channelHistoryThrough?: Partial<Record<RegistryChannel, string>>;
   versionBreakdown?: VersionBreakdownItem[];
   usedIn?: RepoUsageEntry[];
   dailySeries: DailyMetricPoint[];
@@ -202,11 +207,24 @@ export interface PackageStatsSummary {
 
 export type AccentColor = 'blue' | 'indigo' | 'teal' | 'emerald' | 'amber' | 'rose';
 
+/** Supported appearance theme modes, including system auto-detection and curated dark palettes. */
+export type ThemeMode =
+  | 'system'
+  | 'light'
+  | 'dark'
+  | 'dark-led'
+  | 'tokyo-night'
+  | 'dracula'
+  | 'nord'
+  | 'catppuccin-mocha'
+  | 'gruvbox-dark';
+
 export type ChartKind = 'area' | 'line' | 'bar' | 'stackedBar';
 export type CompareBreakdownKind = 'bar' | 'donut' | 'radar';
 
 export interface AppSettings {
-  theme: 'light' | 'dark';
+  theme: ThemeMode;
+  lastDarkTheme?: Exclude<ThemeMode, 'system' | 'light'>;
   accentColor?: AccentColor;
   gitlabNamespace: string;
   gitlabRepo: string;

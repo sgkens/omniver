@@ -1,19 +1,21 @@
  <div align="center">
-    <img src="https://bucket.s3.silvercottage.dev/logos/pkgpulse/dist/svg/pkgpulse-original.svg" alt="PkgPulse Logo" width="96" height="96" />
-    <h1>PkgPulse</h1>
+    <img src="https://raw.githubusercontent.com/sgkens/omniver/main/public/icon.svg" alt="Omniver Logo" width="96" height="96" />
+    <h1>Omniver</h1>
     <p><strong>Multi-ecosystem package telemetry, release tracking, security advisory auditing, and multi-year analytics dashboard.</strong></p>
 
-[![License](https://img.shields.io/github/license/sgkens/pkgpulse?style=flat-square)](https://github.com/sgkens/pkgpulse/blob/main/LICENSE)
-[![DockerVersion](https://img.shields.io/docker/v/sgkens/pkgpulse?sort=semver&style=flat-square&label=docker)](https://hub.docker.com/r/sgkens/pkgpulse)
-[![Docker Pulls](https://img.shields.io/docker/pulls/sgkens/pkgpulse?style=flat-square)](https://hub.docker.com/r/sgkens/pkgpulse)
+[![License](https://img.shields.io/github/license/sgkens/omniver?style=flat-square&labelColor=0f172a&color=3b82f6)](https://github.com/sgkens/omniver/blob/main/LICENSE)
+[![DockerVersion](https://img.shields.io/docker/v/sgkens/omniver?sort=semver&style=flat-square&label=docker&labelColor=0f172a&color=3b82f6)](https://hub.docker.com/r/sgkens/omniver)
+[![Docker Pulls](https://img.shields.io/docker/pulls/sgkens/omniver?style=flat-square&labelColor=0f172a&color=3b82f6)](https://hub.docker.com/r/sgkens/omniver)
 
 </div>
 
+Omniver images use the existing `sgkens/omniver` Docker Hub address. Existing installations can keep their service names and volumes.
+
 Running on Bun with built-in SQLite persistence (or optional Turso / PostgreSQL) and a server-side `/api/proxy` for CORS-restricted registries.
 
-- **Image:** `sgkens/pkgpulse:latest` (`linux/amd64`, `linux/arm64`)
+- **Image:** `sgkens/omniver:latest` (`linux/amd64`, `linux/arm64`)
 - **Port:** `3000`
-- **Data Volume:** `/app/data` (SQLite database stored at `/app/data/pkgpulse.db` by default)
+- **Data Volume:** `/app/data` (SQLite database stored at `/app/data/omniver.db` by default)
 - **Healthcheck:** `GET /api/storage/health`
 - **User:** Non-root `bun` (`uid: 1000`, `gid: 1000`)
 
@@ -37,11 +39,11 @@ Running on Bun with built-in SQLite persistence (or optional Turso / PostgreSQL)
 
 ```bash
 docker run -d \
-  --name pkgpulse \
+  --name omniver \
   -p 3000:3000 \
-  -v pkgpulse_data:/app/data \
+  -v omniver_data:/app/data \
   --restart unless-stopped \
-  sgkens/pkgpulse:latest
+  sgkens/omniver:latest
 ```
 
 Open `http://localhost:3000`.
@@ -50,15 +52,15 @@ Open `http://localhost:3000`.
 
 ```yaml
 services:
-    pkgpulse:
-        image: sgkens/pkgpulse:latest
+    omniver:
+        image: sgkens/omniver:latest
         ports:
             - "3000:3000"
         environment:
             NODE_ENV: production
             PORT: 3000
             STORAGE_DRIVER: auto
-            SQLITE_PATH: /app/data/pkgpulse.db
+            SQLITE_PATH: /app/data/omniver.db
         volumes:
             - ./data:/app/data
         healthcheck:
@@ -87,20 +89,20 @@ services:
     postgres:
         image: postgres:16-alpine
         environment:
-            POSTGRES_USER: pkgpulse
+            POSTGRES_USER: omniver
             POSTGRES_PASSWORD: change-me
-            POSTGRES_DB: pkgpulse
+            POSTGRES_DB: omniver
         volumes:
             - pgdata:/var/lib/postgresql/data
         healthcheck:
-            test: ["CMD-SHELL", "pg_isready -U pkgpulse"]
+            test: ["CMD-SHELL", "pg_isready -U omniver"]
             interval: 10s
             timeout: 5s
             retries: 5
         restart: unless-stopped
 
-    pkgpulse:
-        image: sgkens/pkgpulse:latest
+    omniver:
+        image: sgkens/omniver:latest
         depends_on:
             postgres:
                 condition: service_healthy
@@ -110,7 +112,7 @@ services:
             NODE_ENV: production
             PORT: 3000
             STORAGE_DRIVER: postgres
-            DATABASE_URL: postgresql://pkgpulse:change-me@postgres:5432/pkgpulse
+            DATABASE_URL: postgresql://omniver:change-me@postgres:5432/omniver
             # PG_SSL: "true"                    # enable for hosted Postgres (Neon, RDS, Cloud SQL, etc.)
             # PG_SSL_REJECT_UNAUTHORIZED: "false" # optional for self-signed TLS certificates
         restart: unless-stopped
@@ -123,24 +125,24 @@ volumes:
 
 ## Environment Variables
 
-| Variable                  | Default                 | Description                                                               |
-| :------------------------ | :---------------------- | :------------------------------------------------------------------------ |
-| `PORT`                    | `3000`                  | HTTP server port                                                          |
-| `STORAGE_DRIVER`          | `auto`                  | `auto`, `sqlite`, `turso`, `postgres`, or `disabled`                      |
-| `SQLITE_PATH`             | `/app/data/pkgpulse.db` | Local SQLite file path when using `sqlite`                                |
-| `TURSO_DATABASE_URL`      | —                       | Hosted libSQL / Turso URL                                                 |
-| `TURSO_AUTH_TOKEN`        | —                       | Turso auth token                                                          |
-| `DATABASE_URL`            | —                       | PostgreSQL connection string (`postgresql://user:pass@host:5432/pkgpulse`) |
-| `PG_SSL`                  | —                       | Set `true` or `require` for TLS Postgres connections                      |
-| `PG_SSL_REJECT_UNAUTHORIZED` | `true`               | Set `false` to allow self-signed TLS certificates with `PG_SSL`           |
-| `PKGPULSE_WRITE_TOKEN`    | —                       | Optional Bearer token required for write APIs                             |
-| `PKGPULSE_AUTH_ENABLED`   | `false`                 | Set `true` to enforce multi-user RBAC (`admin`/`editor`/`viewer`)         |
-| `PKGPULSE_SESSION_SECRET` | random                  | HMAC secret for signing session cookies                                   |
-| `PKGPULSE_INSECURE_COOKIE` | `0`                    | Set `1` to allow session cookies over plain HTTP in production            |
-| `AUTO_SYNC_CRON_HOURS`    | `0`                     | Built-in background sync interval in hours (`0` disables)                 |
-| `ALERT_WEBHOOK_URL`       | —                       | Slack/Discord/JSON webhook URL for CVE, deprecation, stale & swing alerts |
-| `GITHUB_TOKEN`            | —                       | Optional token for higher GitHub API & GitHub Packages rate limits        |
-| `GITLAB_TOKEN`            | —                       | Optional token for private GitLab Package Registry lookups                |
+| Variable                     | Default                | Description                                                               |
+| :--------------------------- | :--------------------- | :------------------------------------------------------------------------ |
+| `PORT`                       | `3000`                 | HTTP server port                                                          |
+| `STORAGE_DRIVER`             | `auto`                 | `auto`, `sqlite`, `turso`, `postgres`, or `disabled`                      |
+| `SQLITE_PATH`                | `/app/data/omniver.db` | Local SQLite file path when using `sqlite`                                |
+| `TURSO_DATABASE_URL`         | —                      | Hosted libSQL / Turso URL                                                 |
+| `TURSO_AUTH_TOKEN`           | —                      | Turso auth token                                                          |
+| `DATABASE_URL`               | —                      | PostgreSQL connection string (`postgresql://user:pass@host:5432/omniver`) |
+| `PG_SSL`                     | —                      | Set `true` or `require` for TLS Postgres connections                      |
+| `PG_SSL_REJECT_UNAUTHORIZED` | `true`                 | Set `false` to allow self-signed TLS certificates with `PG_SSL`           |
+| `omniver_WRITE_TOKEN`        | —                      | Optional Bearer token required for write APIs                             |
+| `omniver_AUTH_ENABLED`       | `false`                | Set `true` to enforce multi-user RBAC (`admin`/`editor`/`viewer`)         |
+| `omniver_SESSION_SECRET`     | random                 | HMAC secret for signing session cookies                                   |
+| `omniver_INSECURE_COOKIE`    | `0`                    | Set `1` to allow session cookies over plain HTTP in production            |
+| `AUTO_SYNC_CRON_HOURS`       | `0`                    | Built-in background sync interval in hours (`0` disables)                 |
+| `ALERT_WEBHOOK_URL`          | —                      | Slack/Discord/JSON webhook URL for CVE, deprecation, stale & swing alerts |
+| `GITHUB_TOKEN`               | —                      | Optional token for higher GitHub API & GitHub Packages rate limits        |
+| `GITLAB_TOKEN`               | —                      | Optional token for private GitLab Package Registry lookups                |
 
 ---
 

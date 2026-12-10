@@ -56,7 +56,7 @@ jobs:
           mkdir -p release-artifacts
           SAFE_REF="${GITHUB_REF_NAME:-dev}"
           SAFE_REF="${SAFE_REF//\//-}"
-          tar -czf "release-artifacts/pkgpulse-${SAFE_REF}-dist.tar.gz" -C dist .
+          tar -czf "release-artifacts/omniver-${SAFE_REF}-dist.tar.gz" -C dist .
       - uses: actions/upload-artifact@v4
         with:
           name: release-package
@@ -99,6 +99,8 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.DOCKERHUB_IMAGE }}
+          labels: |
+            org.opencontainers.image.title=Omniver
           tags: |
             type=ref,event=branch
             type=raw,value=${{ steps.tagver.outputs.version }},enable=${{ github.ref_type == 'tag' && steps.tagver.outputs.version != '' }}
@@ -135,6 +137,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "${GITHUB_REF_NAME}" artifacts/release-artifacts/*.tar.gz \
-            --title "PkgPulse ${GITHUB_REF_NAME}" \
+            --title "Omniver ${GITHUB_REF_NAME}" \
             --generate-notes || \
           gh release upload "${GITHUB_REF_NAME}" artifacts/release-artifacts/*.tar.gz --clobber

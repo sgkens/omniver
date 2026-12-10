@@ -18,6 +18,7 @@ describe('manifests parser & repo pinned usage', () => {
     assert.ok(prodOnly);
     assert.equal(prodOnly.ecosystem, 'javascript');
     assert.equal(prodOnly.projectScope, '@acme');
+    assert.equal(prodOnly.projectName, '@acme/web-app');
     assert.equal(prodOnly.packages.length, 2);
     assert.deepEqual(prodOnly.packages[0], { name: 'svelte', dev: false, version: '^5.60.2' });
 
@@ -47,6 +48,9 @@ describe('manifests parser & repo pinned usage', () => {
       file: 'composer.json',
       dev: false,
     });
+    assert.equal(record.latestVersion, '');
+    assert.deepEqual(record.dailySeries, []);
+    assert.deepEqual(record.releases, []);
     assert.equal(record.usedIn?.length, 1);
     assert.equal(record.usedIn?.[0].pinnedVersion, '^11.0');
   });
@@ -59,6 +63,7 @@ describe('manifests parser & repo pinned usage', () => {
     );
     assert.equal(cargo?.ecosystem, 'rust');
     assert.equal(cargo?.packages.length, 3);
+    assert.equal(cargo?.packages[0]?.version, '1.0');
 
     const pyproject = parseManifestContent(
       'pyproject.toml',
@@ -67,6 +72,7 @@ describe('manifests parser & repo pinned usage', () => {
     );
     assert.equal(pyproject?.ecosystem, 'python');
     assert.equal(pyproject?.packages.length, 2);
+    assert.equal(pyproject?.packages[0]?.version, '>=0.110');
 
     const reqs = parseManifestContent(
       'requirements.txt',
@@ -75,6 +81,7 @@ describe('manifests parser & repo pinned usage', () => {
     );
     assert.equal(reqs?.ecosystem, 'python');
     assert.equal(reqs?.packages.map((p) => p.name).join(','), 'requests,uvicorn');
+    assert.equal(reqs?.packages[0]?.version, '==2.32.0');
 
     const gemfile = parseManifestContent(
       'Gemfile',

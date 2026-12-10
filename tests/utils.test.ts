@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'bun:test';
 import { computeMonthlyRollups } from '../src/lib/historyArchive.ts';
+import { isDarkTheme, resolveEffectiveTheme } from '../src/lib/theme.ts';
 import type { DailyMetricPoint, PackageRecord } from '../src/lib/types.ts';
 import {
   buildMarkdownReport,
   buildMonthlyCsv,
   buildMonthlySeries,
   buildTimeSeriesCsv,
+  changelogUrlForPackage,
   channelLabel,
+  channelHasHistory,
+  channelHistoryLabel,
+  sanitizePackageRecord,
   computePackageHealth,
   computePackageStats,
   downsampleDailySeries,
@@ -20,9 +25,11 @@ import {
   formatSignedPct,
   mergeDailySeries,
   mergeDailySeriesFull,
+  packageRegistryUrl,
   parseScope,
   registryBadgeClass,
   registryColorClass,
+  renderSafeMarkdown,
   safeExternalUrl,
   splitHotAndColdSeries,
   trendColor,
@@ -81,6 +88,42 @@ function makePkg(overrides: Partial<PackageRecord> = {}): PackageRecord {
 }
 
 describe('src/lib/utils helpers', () => {
+  it('removes import placeholders and distinguishes unchecked, zero, and cached data', () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const placeholder = makePkg({
+      latestVersion: '0.1.0',
+      lastSyncedAt: null,
+      syncSource: 'manual',
+      dailySeries: [makeDaily(today, 0, 0)],
+      releases: [{
+        id: 'placeholder',
+        date: today,
+        version: '0.1.0',
+        channel: 'npm',
+        notes: 'Imported from project manifest',
+      }],
+    });
+    const fresh = sanitizePackageRecord(placeholder);
+    expect(fresh.latestVersion).toBe('');
+    expect(fresh.releases).toEqual([]);
+    expect(fresh.dailySeries).toEqual([]);
+    expect(computePackageHealth(fresh).pillars.at(-1)).toMatchObject({
+      score: 0,
+      detail: 'Advisories not checked',
+    });
+
+    const measured = {
+      ...fresh,
+      dailySeries: [makeDaily(today, 0, 0)],
+      channelHistoryThrough: { npm: today },
+      channelHistoryAt: { npm: new Date().toISOString() },
+      syncErrors: { npm: 'Rate limited (429)' },
+    };
+    expect(channelHasHistory(measured, 'npm')).toBe(true);
+    expect(channelHasHistory(measured, 'jsdelivr')).toBe(false);
+    expect(channelHistoryLabel(measured, 'npm')).toBe('Cached history · Rate limited (429)');
+  });
+
   it('formats numbers, compact units, percentages, trend colors, and dates', () => {
     expect(formatNumber(12345)).toBe('12,345');
     expect(formatCompact(950)).toBe('950');
@@ -190,5 +233,19 @@ describe('src/lib/utils helpers', () => {
     expect(monthlyCsv).toContain('month,');
     const md = buildMarkdownReport([pkg]);
     expect(md).toContain('@acme/logger');
+
+    const html = renderSafeMarkdown('# Release\n- **Added** `stats` [docs](https://example.com)\n<script>alert(1)</script>');
+    expect(html).toContain('<h1');
+    expect(html).toContain('<strong');
+    expect(html).not.toContain('<script>');
+
+    expect(packageRegistryUrl(pkg)?.url).toBe('https://www.npmjs.com/package/@acme/logger');
+    expect(changelogUrlForPackage('https://github.com/acme/logger')).toBe('https://github.com/acme/logger/releases');
+    expect(changelogUrlForPackage('https://gitlab.com/acme/logger')).toBe('https://gitlab.com/acme/logger/-/releases');
+
+    expect(isDarkTheme('tokyo-night')).toBe(true);
+    expect(isDarkTheme('dark-led')).toBe(true);
+    expect(isDarkTheme('light')).toBe(false);
+    expect(resolveEffectiveTheme('gruvbox-dark')).toBe('gruvbox-dark');
   });
 });

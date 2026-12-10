@@ -13,6 +13,7 @@ export interface ManifestParseResult {
   ecosystem: Ecosystem;
   detectedFormat: string;
   projectScope: string;
+  projectName?: string;
   packages: ParsedManifestPackage[];
 }
 
@@ -116,6 +117,7 @@ export function parseManifestContent(
           ecosystem: 'php',
           detectedFormat: 'composer.json',
           projectScope: scope || 'composer',
+          projectName: typeof json.name === 'string' ? json.name.trim() : undefined,
           packages: pkgs,
         };
       }
@@ -149,6 +151,7 @@ export function parseManifestContent(
         ecosystem: 'javascript',
         detectedFormat: 'package.json',
         projectScope: scope,
+        projectName: typeof json.name === 'string' ? json.name.trim() : undefined,
         packages: pkgs,
       };
     } catch {
@@ -160,19 +163,21 @@ export function parseManifestContent(
   if (nameLower.endsWith('.csproj') || /<PackageReference\s+/i.test(content)) {
     const pkgs: ParsedManifestPackage[] = [];
     const seen = new Set<string>();
-    const refRe = /<PackageReference\b[^>]*Include\s*=\s*["']([^"']+)["']/gi;
+    const refRe = /<PackageReference\b([^>]*?)(?:\/\s*>|>([\s\S]*?)<\/PackageReference\s*>)/gi;
     let m: RegExpExecArray | null;
     while ((m = refRe.exec(content)) !== null) {
-      const id = m[1].trim();
+      const id = m[1].match(/\bInclude\s*=\s*["']([^"']+)["']/i)?.[1].trim();
       if (id && !seen.has(id.toLowerCase())) {
         seen.add(id.toLowerCase());
-        pkgs.push({ name: id, dev: false });
+        const version = m[1].match(/\bVersion\s*=\s*["']([^"']+)["']/i)?.[1] ?? m[2]?.match(/<Version>\s*([^<]+)\s*<\/Version>/i)?.[1].trim();
+        pkgs.push({ name: id, dev: false, version });
       }
     }
     return {
       ecosystem: 'dotnet',
       detectedFormat: '.csproj',
       projectScope: 'nuget',
+      projectName: filename.trim().replace(/.*[\\/]|\.csproj$/gi, '') || undefined,
       packages: pkgs,
     };
   }
@@ -191,7 +196,9 @@ export function parseManifestContent(
         const name = m[1].trim();
         if (!seen.has(name.toLowerCase())) {
           seen.add(name.toLowerCase());
-          pkgs.push({ name, dev });
+          const spec = line.slice(line.indexOf('=') + 1).trim();
+          const version = spec.match(/^["']([^"']+)["']/)?.[1] ?? spec.match(/\bversion\s*=\s*["']([^"']+)["']/)?.[1];
+          pkgs.push({ name, dev, version });
         }
       }
     };
@@ -215,6 +222,7 @@ export function parseManifestContent(
       ecosystem: 'rust',
       detectedFormat: 'Cargo.toml',
       projectScope: pkgName,
+      projectName: pkgName === 'cargo' ? undefined : pkgName,
       packages: pkgs,
     };
   }
@@ -229,7 +237,8 @@ export function parseManifestContent(
       const parsed = parsePep508Name(raw);
       if (!parsed || parsed.toLowerCase() === 'python' || seen.has(parsed.toLowerCase())) return;
       seen.add(parsed.toLowerCase());
-      pkgs.push({ name: parsed, dev });
+      const version = raw.slice(parsed.length).trim();
+      pkgs.push({ name: parsed, dev, version: version || undefined });
     };
 
     for (const dep of extractTomlStringArray(sections['project'] ?? [], 'dependencies')) {
@@ -264,6 +273,7 @@ export function parseManifestContent(
       ecosystem: 'python',
       detectedFormat: 'pyproject.toml',
       projectScope: 'python',
+      projectName: (sections['project'] ?? sections['tool.poetry'])?.find((line) => /^name\s*=/.test(line))?.match(/["']([^"']+)["']/)?.[1],
       packages: pkgs,
     };
   }
@@ -279,7 +289,8 @@ export function parseManifestContent(
         const name = m[1].trim();
         if (!seen.has(name.toLowerCase())) {
           seen.add(name.toLowerCase());
-          pkgs.push({ name, dev: false });
+          const version = line.slice(m[0].length).match(/^\s*,\s*["']([^"']+)["']/)?.[1];
+          pkgs.push({ name, dev: false, version });
         }
       }
     }
@@ -308,6 +319,7 @@ export function parseManifestContent(
         ecosystem: 'elixir',
         detectedFormat: 'mix.exs',
         projectScope: 'hex',
+        projectName: content.match(/\bapp:\s*:([a-z0-9_]+)/)?.[1],
         packages: pkgs,
       };
     }
@@ -322,7 +334,8 @@ export function parseManifestContent(
       const parsed = parsePep508Name(line);
       if (parsed && !seen.has(parsed.toLowerCase())) {
         seen.add(parsed.toLowerCase());
-        pkgs.push({ name: parsed, dev: false });
+        const version = line.slice(parsed.length).trim();
+        pkgs.push({ name: parsed, dev: false, version: version || undefined });
       }
     }
     if (pkgs.length > 0) {
@@ -353,7 +366,6 @@ export function buildPackageRecordFromManifest(
   scopeOverride?: string,
   usage?: RepoUsageEntry
 ): PackageRecord {
-  const today = new Date().toISOString().slice(0, 10);
   const primary = primaryChannelForEcosystem(ecosystem);
   const scope = scopeOverride?.trim() || parseScope(name, ecosystem);
 
@@ -371,33 +383,9 @@ export function buildPackageRecordFromManifest(
             umd: name,
           }
         : { [primary]: name },
-    latestVersion: '0.1.0',
-    dailySeries: [
-      {
-        date: today,
-        npm: 0,
-        jsr: 0,
-        jsdelivr: 0,
-        umd: 0,
-        rubygems: 0,
-        pypi: 0,
-        cargo: 0,
-        composer: 0,
-        nuget: 0,
-        choco: 0,
-        psgallery: 0,
-      },
-    ],
-    releases: [
-      {
-        id: `rel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        version: '0.1.0',
-        date: today,
-        channel: primary,
-        tag: 'latest',
-        notes: 'Imported from project manifest',
-      },
-    ],
+    latestVersion: '',
+    dailySeries: [],
+    releases: [],
     lastSyncedAt: null,
     syncSource: 'manual',
     ...(usage ? { usedIn: [usage] } : {}),

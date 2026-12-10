@@ -138,7 +138,7 @@ export async function fetchWithFallback(
       url,
       {
         Accept: acceptHeader,
-        'User-Agent': 'PkgPulse/1.0 (+https://pkgpulse.app)',
+        'User-Agent': 'Omniver/1.0 (+https://github.com/sgkens/pkgpulse)',
       },
       timeoutMs
     );
@@ -312,7 +312,7 @@ export async function postJsonWithFallback<T>(
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
-          'User-Agent': 'PkgPulse/1.0 (+https://pkgpulse.app)',
+          'User-Agent': 'Omniver/1.0 (+https://github.com/sgkens/pkgpulse)',
         },
         body: JSON.stringify(payload),
       });

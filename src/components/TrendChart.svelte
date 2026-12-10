@@ -78,19 +78,7 @@
       });
   });
 
-  let visibleChannels = $state<Record<RegistryChannel, boolean>>({
-    npm: true,
-    jsdelivr: true,
-    jsr: true,
-    umd: true,
-    rubygems: true,
-    pypi: true,
-    cargo: true,
-    composer: true,
-    nuget: true,
-    choco: true,
-    psgallery: true,
-  });
+  let visibleChannels = $state<Partial<Record<RegistryChannel, boolean>>>({});
 
   const channelMeta: Array<{ key: RegistryChannel; label: string; color: string }> = [
     { key: 'npm', label: 'npm', color: '#2563eb' },
@@ -158,7 +146,7 @@
 
   const activeSeriesList = $derived.by(() => {
     return presentChannels.filter((c) =>
-      activeChannel !== 'all' ? c.key === activeChannel : visibleChannels[c.key]
+      activeChannel !== 'all' ? c.key === activeChannel : visibleChannels[c.key] !== false
     );
   });
 
@@ -169,9 +157,9 @@
   );
 
   function toggleChannel(key: RegistryChannel) {
-    const enabledCount = presentChannels.filter((c) => visibleChannels[c.key]).length;
-    if (visibleChannels[key] && enabledCount <= 1) return;
-    visibleChannels = { ...visibleChannels, [key]: !visibleChannels[key] };
+    const enabledCount = presentChannels.filter((c) => visibleChannels[c.key] !== false).length;
+    if (visibleChannels[key] !== false && enabledCount <= 1) return;
+    visibleChannels = { ...visibleChannels, [key]: visibleChannels[key] === false };
   }
 
   let chartContainer = $state<HTMLDivElement | null>(null);
@@ -183,9 +171,10 @@
       data: sliced.map((pt) => pt[ch.key] ?? 0),
     }));
     const colors = activeSeriesList.map((ch) => ch.color);
-    const isBar = chartType === 'bar' || chartType === 'stackedBar';
-    const isStacked = chartType === 'stackedBar';
-    const apexType: 'area' | 'line' | 'bar' = isBar ? 'bar' : chartType;
+    const kind = chartType;
+    const isBar = kind === 'bar' || kind === 'stackedBar';
+    const isStacked = kind === 'stackedBar';
+    const apexType: 'area' | 'line' | 'bar' = kind === 'stackedBar' ? 'bar' : kind;
     const multiYearSpan = rawWindowed.length > 380;
 
     return {
@@ -344,13 +333,13 @@
             <button
               type="button"
               onclick={() => toggleChannel(ch.key)}
-              class="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer {visibleChannels[ch.key]
+              class="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer {visibleChannels[ch.key] !== false
                 ? 'border-slate-300 bg-slate-50 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
                 : 'border-transparent bg-transparent text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300'}"
             >
               <span
                 class="h-2 w-2 rounded-xs shrink-0"
-                style="background-color: {visibleChannels[ch.key] ? ch.color : 'currentColor'}"
+                style="background-color: {visibleChannels[ch.key] !== false ? ch.color : 'currentColor'}"
               ></span>
               {ch.label}
             </button>

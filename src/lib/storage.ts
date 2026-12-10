@@ -21,10 +21,10 @@ const LS_PACKAGES_KEY = 'pkgpulse:packages:v1';
 const LS_SETTINGS_KEY = 'pkgpulse:settings:v1';
 
 const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'light',
+  theme: 'system',
   accentColor: 'blue',
   gitlabNamespace: 'your-username',
-  gitlabRepo: 'pkgpulse-analytics',
+  gitlabRepo: 'omniver-analytics',
   autoSyncOnline: false,
   alertThresholdPct: 30,
   staleDaysThreshold: 180,
@@ -374,9 +374,12 @@ async function loadLocalColdDailyAll(): Promise<HistoryDailyRow[]> {
   }
 }
 
-async function savePackagesLocalMirror(packages: PackageRecord[]): Promise<void> {
+async function savePackagesLocalMirror(packages: PackageRecord[], replace = true): Promise<void> {
   try {
-    localStorage.setItem(LS_PACKAGES_KEY, JSON.stringify(packages));
+    const stored = replace ? [] : JSON.parse(localStorage.getItem(LS_PACKAGES_KEY) ?? '[]') as PackageRecord[];
+    const byId = new Map(stored.map((pkg) => [pkg.id, pkg]));
+    for (const pkg of packages) byId.set(pkg.id, pkg);
+    localStorage.setItem(LS_PACKAGES_KEY, JSON.stringify([...byId.values()]));
   } catch {
     // quota fallback
   }
@@ -386,7 +389,7 @@ async function savePackagesLocalMirror(packages: PackageRecord[]): Promise<void>
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_PACKAGES, 'readwrite');
       const store = tx.objectStore(STORE_PACKAGES);
-      store.clear();
+      if (replace) store.clear();
       for (const pkg of packages) {
         store.put(JSON.parse(JSON.stringify(pkg)));
       }
@@ -522,30 +525,34 @@ export async function saveAllPackagesToStorage(packages: PackageRecord[]): Promi
  *
  * @param packages - Packages to insert or update.
  */
-export async function upsertPackagesBatchInStorage(packages: PackageRecord[]): Promise<void> {
+export async function upsertPackagesBatchInStorage(
+  packages: PackageRecord[],
+  options: { requireServerWrite?: boolean } = {}
+): Promise<void> {
   if (packages.length === 0) return;
-  const localAll = await loadLocalPackagesOnly();
-  const byId = new Map(localAll.map((p) => [p.id, p]));
-  for (const pkg of packages) {
-    byId.set(pkg.id, pkg);
-  }
-  await savePackagesLocalMirror(Array.from(byId.values()));
+  if (!options.requireServerWrite) await savePackagesLocalMirror(packages, false);
+  const serverAvailable = await isServerStorageAvailable();
+  if (!serverAvailable && options.requireServerWrite) throw new Error('Server storage is unavailable');
 
-  if (await isServerStorageAvailable()) {
+  if (serverAvailable) {
     const chunkSize = 100;
     for (let i = 0; i < packages.length; i += chunkSize) {
       const slice = packages.slice(i, i + chunkSize);
       try {
-        await fetch('/api/storage/packages/batch', {
+        const response = await fetch('/api/storage/packages/batch', {
           method: 'POST',
           headers: buildApiHeaders(true),
           body: JSON.stringify({ packages: slice }),
         });
-      } catch {
-        // Keep local mirror
+        if (!response.ok && options.requireServerWrite) {
+          throw new Error(`Server rejected the package save (HTTP ${response.status})`);
+        }
+      } catch (error) {
+        if (options.requireServerWrite) throw error;
       }
     }
   }
+  if (options.requireServerWrite) await savePackagesLocalMirror(packages, false);
 }
 
 /**
@@ -679,6 +686,7 @@ export async function fetchPackageDetailFromServer(id: string): Promise<PackageR
  * @returns Page items, total count, and pagination offset/limit.
  */
 export async function queryServerPackagesPage(params: {
+  names?: string[];
   limit?: number;
   offset?: number;
   q?: string;
@@ -695,6 +703,7 @@ export async function queryServerPackagesPage(params: {
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
     if (params.q) qs.set('q', params.q);
+    for (const name of params.names ?? []) qs.append('name', name);
     if (params.ecosystem) qs.set('ecosystem', params.ecosystem);
     if (params.scope) qs.set('scope', params.scope);
     if (params.channel) qs.set('channel', params.channel);
@@ -729,14 +738,7 @@ export async function queryServerPackagesPage(params: {
  * @param pkg - Package record to upsert.
  */
 export async function upsertPackageInStorage(pkg: PackageRecord): Promise<void> {
-  const localAll = await loadLocalPackagesOnly();
-  const idx = localAll.findIndex((p) => p.id === pkg.id);
-  if (idx >= 0) {
-    localAll[idx] = pkg;
-  } else {
-    localAll.unshift(pkg);
-  }
-  await savePackagesLocalMirror(localAll);
+  await savePackagesLocalMirror([pkg], false);
 
   if (await isServerStorageAvailable()) {
     try {

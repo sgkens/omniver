@@ -1,6 +1,6 @@
 # CLI Agent Handoff Guide
 
-This document provides everything a CLI engineering agent (Claude Code, Codex CLI, Gemini CLI, etc.) needs to inspect, verify, extend, and deploy **PkgPulse** cleanly.
+This document provides everything a CLI engineering agent (Claude Code, Codex CLI, Gemini CLI, etc.) needs to inspect, verify, extend, and deploy **Omniver** cleanly.
 
 ---
 

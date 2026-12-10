@@ -15,11 +15,12 @@
   import type { PackageRecord, RegistryChannel } from '../lib/types';
   import {
     computePackageHealth,
+    packageHasVolume,
+    channelHasHistory,
+    packageHasCdn,
     computePackageStats,
-    ecosystemTelemetryMode,
     formatCompact,
     formatNumber,
-    formatRelativeDate,
     formatSignedPct,
     inferEcosystem,
     primaryChannelForEcosystem,
@@ -453,7 +454,7 @@
           {#each visibleRows as { pkg, stats, health, latestRelease } (pkg.id)}
             {@const rowEco = inferEcosystem(pkg)}
             {@const vol = channelVolume(stats)}
-            {@const isCumulativeOnly = ecosystemTelemetryMode(rowEco) === 'cumulative' && vol === 0}
+            {@const hasVolume = activeChannel === 'all' ? packageHasVolume(pkg, windowDays) : channelHasHistory(pkg, activeChannel, windowDays)}
             {@const up = stats.trendPct >= 0}
             {@const tColor = trendColor(stats.trendPct, dark)}
             {@const advCount = pkg.advisories?.length ?? 0}
@@ -499,34 +500,34 @@
               </td>
               <td class="px-3 py-2.5 whitespace-nowrap">
                 <div class="font-mono text-slate-900 tabular-nums dark:text-slate-100">
-                  v{pkg.latestVersion || '0.0.0'}
+                  {pkg.latestVersion ? `v${pkg.latestVersion}` : 'Unknown'}
                 </div>
                 <div class="font-mono text-[11px] text-slate-400 tabular-nums dark:text-slate-500">
-                  {latestRelease?.date ?? formatRelativeDate(pkg.lastSyncedAt)}
+                  {latestRelease?.date ?? (pkg.lastSyncedAt ? 'Release date unavailable' : pkg.lastSyncAttemptAt ? 'Sync needs attention' : 'Awaiting first sync')}
                 </div>
               </td>
               <td
                 class="px-3 py-2.5 text-right font-mono font-medium tabular-nums whitespace-nowrap {registryColorClass(primaryChannelForEcosystem(rowEco))}"
-                title={isCumulativeOnly ? 'Daily history not provided by registry; see Lifetime column' : formatNumber(vol)}
+                title={!hasVolume ? 'Daily history unavailable for this period' : formatNumber(vol)}
               >
-                {isCumulativeOnly ? '—' : formatCompact(vol)}
+                {!hasVolume ? '—' : formatCompact(vol)}
               </td>
               <td
                 class="px-3 py-2.5 text-right font-mono text-slate-600 tabular-nums whitespace-nowrap dark:text-slate-300"
                 title={rowEco === 'javascript'
-                  ? formatNumber(stats.cdnHits30d)
+                  ? (packageHasCdn(pkg, windowDays) ? formatNumber(stats.cdnHits30d) : 'CDN history unavailable for this period')
                   : pkg.lifetimeDownloads
                     ? `${formatNumber(pkg.lifetimeDownloads)} lifetime downloads (CDN N/A)`
                     : 'CDN hits N/A for this ecosystem'}
               >
                 {rowEco === 'javascript'
-                  ? formatCompact(stats.cdnHits30d)
+                  ? (packageHasCdn(pkg, windowDays) ? formatCompact(stats.cdnHits30d) : '—')
                   : pkg.lifetimeDownloads
                     ? formatCompact(pkg.lifetimeDownloads)
                     : '—'}
               </td>
               <td class="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">
-                <span class="inline-flex items-center justify-end gap-1" title="{health.status} ({health.score}/100)">
+                <span class="inline-flex items-center justify-end gap-1" title="{health.status} ({pkg.lastSyncedAt || pkg.releases.length ? health.score : '—'}/100)">
                   {#if advCount > 0}
                     <ShieldAlert class="h-3.5 w-3.5 text-rose-500" />
                   {:else if pkg.deprecated}
@@ -539,7 +540,7 @@
                         ? 'text-amber-600 dark:text-amber-400'
                         : 'text-rose-600 dark:text-rose-400'}"
                   >
-                    {health.score}
+                    {pkg.lastSyncedAt || pkg.releases.length ? health.score : '—'}
                   </span>
                 </span>
               </td>
@@ -564,7 +565,7 @@
                     {:else}
                       <ArrowDownRight class="h-3 w-3" />
                     {/if}
-                    {formatSignedPct(stats.trendPct)}
+                    {hasVolume ? formatSignedPct(stats.trendPct) : '—'}
                   </span>
                 </div>
               </td>

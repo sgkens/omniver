@@ -133,7 +133,7 @@ export async function dispatchPendingAlerts(
   }
 
   const payload = {
-    text: `PkgPulse Alert Digest (${pending.length} new)\n${lines.join('\n')}`,
+    text: `Omniver Alert Digest (${pending.length} new)\n${lines.join('\n')}`,
     source: 'pkgpulse',
     count: pending.length,
     alerts: pending.slice(0, 50),

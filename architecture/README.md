@@ -1,12 +1,12 @@
-# PkgPulse Architecture
+# Omniver Architecture
 
-This document describes PkgPulse's runtime architecture, technology choices, directory layout, persistence schema, registry integration matrix, and security boundaries.
+This document describes Omniver's runtime architecture, technology choices, directory layout, persistence schema, registry integration matrix, and security boundaries.
 
 ---
 
 ## 1. System Overview
 
-PkgPulse is a **hybrid static-capable + full-stack TypeScript application**:
+Omniver is a **hybrid static-capable + full-stack TypeScript application**:
 
 - **Static / Offline Mode (GitHub Pages, GitLab Pages, Installed PWA):**
   Runs purely in the browser from the `dist/` bundle, seeded by `public/snapshot.json`, cached by Workbox (`vite-plugin-pwa`), and persisted locally in **IndexedDB (`pkgpulse-db` v2)**. Direct CORS-enabled APIs (npm, jsDelivr, JSR, Cargo, Packagist, NuGet, GitHub, GitLab, OSV.dev) are queried straight from the browser, with optional public CORS relay fallback for CORS-restricted registries.
@@ -93,7 +93,7 @@ PkgPulse is a **hybrid static-capable + full-stack TypeScript application**:
 │       ├── AppStatsView.svelte     # Site API fetch telemetry + Docs & Hosting tab container
 │       ├── GitLabOfflineView.svelte# JSON/CSV/MD exports, GitLab CI YAML generator, shield badges & DB docs
 │       ├── CommandPalette.svelte   # Cmd/Ctrl+K keyboard navigation & quick actions
-│       ├── PkgPulseLogo.svelte     # Custom SVG logo mark
+│       ├── OmniverLogo.svelte     # Custom SVG logo mark
 │       └── PWAInstallButton.svelte # Offline/installable PWA prompt trigger
 ├── scripts/
 │   ├── check-svelte.mjs            # Svelte 5 compiler validation for npm run lint
@@ -111,7 +111,7 @@ PkgPulse is a **hybrid static-capable + full-stack TypeScript application**:
 
 ## 4. Segmented Storage & Archive Schema
 
-To prevent multi-year daily histories (e.g., `10+ years` of npm/BestGems/jsDelivr data = `3,650+ rows/package`) from bloating initial app loads or freezing UI charts, PkgPulse separates **hot working data** from **cold multi-year history**:
+To prevent multi-year daily histories (e.g., `10+ years` of npm/BestGems/jsDelivr data = `3,650+ rows/package`) from bloating initial app loads or freezing UI charts, Omniver separates **hot working data** from **cold multi-year history**:
 
 1. **Hot Window (`packages` table / IDB `packages` store):**
    - Stores each `PackageRecord` with at most the latest **`HOT_WINDOW_DAYS = 365`** daily points inline in `dailySeries`.

@@ -1,13 +1,13 @@
 {
   "project": {
-    "name": "pkgpulse",
-    "displayName": "PkgPulse",
+    "name": "omniver",
+    "displayName": "Omniver",
     "namespace": "sgkens",
     "path": "sgkens/pkgpulse",
     "artifactPath": "sgkens/pkgpulse",
     "defaultBranch": "main",
     "dockerImage": "sgkens/pkgpulse",
-    "bannerUrl": "https://bucket.s3.silvercottage.dev/logos/pkgpulse/dist/svg/pkgpulse-original.svg",
+    "bannerUrl": "https://raw.githubusercontent.com/sgkens/pkgpulse/main/public/icon.svg",
     "documentationUrl": "https://github.com/sgkens/pkgpulse#readme"
   },
   "readmeHeader": {

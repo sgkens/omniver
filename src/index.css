@@ -15,6 +15,67 @@
   --accent-text: #1d4ed8;
 }
 
+/* Curated Dark Theme Palettes */
+html[data-theme="dark-led"] {
+  --theme-bg: #000000;
+  --theme-surface: #09090b;
+  --theme-surface-alt: #000000;
+  --theme-border: #1f2937;
+}
+
+html[data-theme="tokyo-night"] {
+  --theme-bg: #16161e;
+  --theme-surface: #1a1b26;
+  --theme-surface-alt: #24283b;
+  --theme-border: #2f3549;
+}
+
+html[data-theme="dracula"] {
+  --theme-bg: #21222c;
+  --theme-surface: #282a36;
+  --theme-surface-alt: #343746;
+  --theme-border: #44475a;
+}
+
+html[data-theme="nord"] {
+  --theme-bg: #242933;
+  --theme-surface: #2e3440;
+  --theme-surface-alt: #3b4252;
+  --theme-border: #434c5e;
+}
+
+html[data-theme="catppuccin-mocha"] {
+  --theme-bg: #181825;
+  --theme-surface: #1e1e2e;
+  --theme-surface-alt: #2a2b3d;
+  --theme-border: #313244;
+}
+
+html[data-theme="gruvbox-dark"] {
+  --theme-bg: #1d2021;
+  --theme-surface: #282828;
+  --theme-surface-alt: #32302f;
+  --theme-border: #3c3836;
+}
+
+html[data-theme]:not([data-theme="light"]):not([data-theme="dark"]) .dark\:bg-slate-950,
+html[data-theme]:not([data-theme="light"]):not([data-theme="dark"]) .dark\:bg-slate-950\/60 {
+  background-color: var(--theme-bg) !important;
+}
+
+html[data-theme]:not([data-theme="light"]):not([data-theme="dark"]) .dark\:bg-slate-900 {
+  background-color: var(--theme-surface) !important;
+}
+
+html[data-theme]:not([data-theme="light"]):not([data-theme="dark"]) .dark\:bg-slate-800 {
+  background-color: var(--theme-surface-alt) !important;
+}
+
+html[data-theme]:not([data-theme="light"]):not([data-theme="dark"]) .dark\:border-slate-800,
+html[data-theme]:not([data-theme="light"]):not([data-theme="dark"]) .dark\:border-slate-700 {
+  border-color: var(--theme-border) !important;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);

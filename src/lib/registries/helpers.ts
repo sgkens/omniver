@@ -132,9 +132,9 @@ export function toJsrNpmCompat(jsrSlug: string): string | null {
 }
 
 /**
- * Maps a PkgPulse {@link Ecosystem} to the corresponding OSV.dev ecosystem identifier.
+ * Maps a Omniver {@link Ecosystem} to the corresponding OSV.dev ecosystem identifier.
  *
- * @param eco - PkgPulse ecosystem key.
+ * @param eco - Omniver ecosystem key.
  * @returns OSV ecosystem string, or `null` if unsupported by OSV.
  */
 export function osvEcosystemForPkg(eco: Ecosystem): string | null {

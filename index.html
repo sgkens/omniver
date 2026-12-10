@@ -3,23 +3,53 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PkgPulse — JS Library Analytics & Release Tracker</title>
+    <title>Omniver — Package Analytics & Release Tracker</title>
     <meta
       name="description"
-      content="Minimalist Svelte dashboard for tracking JS library downloads, CDN hits, trends, and releases across npm, JSR, jsDelivr, and UMD/unpkg — static online & offline for GitLab Pages."
+      content="Track package downloads, releases, adoption trends, and advisories across registries with Omniver."
     />
-    <meta property="og:title" content="PkgPulse — JS Library Analytics & Release Tracker" />
+    <meta property="og:title" content="Omniver — Package Analytics & Release Tracker" />
     <meta
       property="og:description"
-      content="Minimalist Svelte dashboard for tracking JS library downloads, CDN hits, trends, and releases across npm, JSR, jsDelivr, and UMD/unpkg."
+      content="Track package downloads, releases, adoption trends, and advisories across registries with Omniver."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#0f172a" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('pkgpulse:theme');
+          if (!t) {
+            var raw = localStorage.getItem('pkgpulse:settings:v1');
+            if (raw) t = JSON.parse(raw).theme;
+          }
+          if (!t || t === 'system') {
+            t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          var bgMap = {
+            light: '#f8fafc',
+            dark: '#020617',
+            'dark-led': '#000000',
+            'tokyo-night': '#16161e',
+            dracula: '#21222c',
+            nord: '#242933',
+            'catppuccin-mocha': '#181825',
+            'gruvbox-dark': '#1d2021'
+          };
+          var dark = t !== 'light';
+          var root = document.documentElement;
+          root.classList.toggle('dark', dark);
+          root.setAttribute('data-theme', t);
+          root.style.colorScheme = dark ? 'dark' : 'light';
+          if (bgMap[t]) root.style.backgroundColor = bgMap[t];
+        } catch (e) {}
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="PkgPulse" />
+    <meta name="apple-mobile-web-app-title" content="Omniver" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />

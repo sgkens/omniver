@@ -148,6 +148,20 @@ export function ecosystemTelemetryMode(
  * @returns Sanitized {@link PackageRecord}.
  */
 export function sanitizePackageRecord(pkg: PackageRecord): PackageRecord {
+  const releases = pkg.releases.filter((release) =>
+    release.notes !== 'Added to PkgPulse tracker' && release.notes !== 'Imported from project manifest'
+  );
+  if (releases.length !== pkg.releases.length) {
+    const placeholder = pkg.releases.find((release) => release.notes === 'Imported from project manifest');
+    const onlyPlaceholderDay = pkg.dailySeries.length === 1 && pkg.dailySeries[0]?.date === pkg.releases[0]?.date &&
+      Object.entries(pkg.dailySeries[0]).every(([key, value]) => key === 'date' || !value);
+    pkg = {
+      ...pkg,
+      latestVersion: placeholder?.version === pkg.latestVersion && releases.length === 0 ? '' : pkg.latestVersion,
+      dailySeries: !pkg.channelHistoryAt && onlyPlaceholderDay ? [] : pkg.dailySeries,
+      releases,
+    };
+  }
   const eco = inferEcosystem(pkg);
   const primary = primaryChannelForEcosystem(eco);
 
@@ -276,6 +290,45 @@ export function sanitizePackageRecord(pkg: PackageRecord): PackageRecord {
     advisories: osvSupported ? pkg.advisories : undefined,
     dailySeries: cleanedSeries,
   };
+}
+
+export function channelHasHistory(pkg: PackageRecord, channel: RegistryChannel, days = 30): boolean {
+  const since = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
+  return Boolean(pkg.channelHistoryThrough?.[channel] && pkg.channelHistoryThrough[channel] >= since) ||
+    pkg.dailySeries.some((point) => point.date >= since && Number(point[channel]) > 0);
+}
+
+export function channelHistoryLabel(pkg: PackageRecord, channel: RegistryChannel): string {
+  if (!pkg.channels[channel]) return 'Not linked';
+  const status = pkg.syncStatus?.[channel];
+  const error = pkg.syncErrors?.[channel];
+  const received = pkg.channelHistoryAt?.[channel];
+  if (received || channelHasHistory(pkg, channel)) {
+    const age = received && formatRelativeDate(received);
+    if (error || !channelHasHistory(pkg, channel)) return `Cached history${error ? ` · ${error}` : age ? ` · fetched ${age}` : ''}`;
+    return age ? `History fetched ${age}` : 'Recorded history';
+  }
+  if (error) return error;
+  if (status) return `${status} · daily history unavailable`;
+  return 'Awaiting first sync';
+}
+
+export function packageIdentity(pkg: PackageRecord): string {
+  const ecosystem = inferEcosystem(pkg);
+  const name = pkg.name.trim().toLowerCase();
+  return `${ecosystem}:${ecosystem === 'python' ? name.replace(/[-_.]+/g, '-') : name}`;
+}
+
+export function packageHasVolume(pkg: PackageRecord, days = 30): boolean {
+  const ecosystem = inferEcosystem(pkg);
+  return (ecosystem === 'javascript'
+    ? (['npm', 'jsr', 'jsdelivr', 'umd'] as const)
+    : Object.keys(pkg.channels) as RegistryChannel[]
+  ).some((channel) => channelHasHistory(pkg, channel, days));
+}
+
+export function packageHasCdn(pkg: PackageRecord, days = 30): boolean {
+  return channelHasHistory(pkg, 'jsdelivr', days) || channelHasHistory(pkg, 'umd', days);
 }
 
 /**
@@ -1017,8 +1070,11 @@ export function computePackageHealth(
 
   // 4. Security & Maintenance (0-25)
   const advisories = pkg.advisories ?? [];
-  let securityScore = 25;
-  let securityDetail = 'No known OSV advisories';
+  const checked = pkg.advisoryCheck?.version === pkg.latestVersion;
+  let securityScore = checked ? 25 : 0;
+  let securityDetail = checked
+    ? `No OSV advisories found for v${pkg.latestVersion}${pkg.advisoryCheckFailed ? ' · last check failed' : ''}`
+    : pkg.advisoryCheckFailed ? 'Advisory check failed' : 'Advisories not checked';
   if (pkg.deprecated) {
     securityScore = 4;
     securityDetail = 'Package deprecated';
@@ -1155,7 +1211,7 @@ export function buildMonthlyCsv(
 export function buildMarkdownReport(packages: PackageRecord[]): string {
   const dateStr = new Date().toISOString().slice(0, 10);
   const lines: string[] = [
-    `# PkgPulse Telemetry Report (${dateStr})`,
+    `# Omniver Telemetry Report (${dateStr})`,
     '',
     `Tracked packages: **${packages.length}**`,
     '',
@@ -1172,7 +1228,7 @@ export function buildMarkdownReport(packages: PackageRecord[]): string {
     const health = computePackageHealth(pkg);
     const adv = pkg.advisories?.length ?? 0;
     lines.push(
-      `| \`${pkg.name}\` | ${ecosystemLabel(inferEcosystem(pkg))} | v${pkg.latestVersion} | ${formatCompact(s.total30d)} | ${formatSignedPct(s.trendPct)} | ${health.score}/100 | ${pkg.deprecated ? 'Deprecated' : adv > 0 ? `${adv} CVE` : 'Clean'} |`
+      `| \`${pkg.name}\` | ${ecosystemLabel(inferEcosystem(pkg))} | ${pkg.latestVersion ? `v${pkg.latestVersion}` : 'Unknown'} | ${formatCompact(s.total30d)} | ${formatSignedPct(s.trendPct)} | ${health.score}/100 | ${pkg.deprecated ? 'Deprecated' : adv > 0 ? `${adv} CVE` : pkg.advisoryCheck?.version === pkg.latestVersion ? 'None found' : 'Not checked'} |`
     );
   }
   return lines.join('\n');
@@ -1260,4 +1316,201 @@ export function registryBadgeClass(key: string): string {
     REGISTRY_BADGE_COLORS[key] ??
     'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
   );
+}
+
+/**
+ * Escapes HTML special characters and converts Markdown text (headings, lists, code blocks,
+ * inline code, bold, italic, and safe `http(s)` links) into sanitized HTML for inline rendering.
+ *
+ * @param markdown - Raw Markdown release notes or changelog text.
+ * @returns Sanitized HTML string.
+ */
+export function renderSafeMarkdown(markdown: string): string {
+  const escaped = markdown
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+  const blocks: string[] = [];
+  const withCodeBlocks = escaped.replace(/```[^\n]*\n([\s\S]*?)```/g, (_m, code) => {
+    const idx = blocks.length;
+    blocks.push(
+      `<pre class="my-2 overflow-x-auto rounded border border-slate-200 bg-slate-950 p-2.5 font-mono text-[11px] text-slate-100 dark:border-slate-800"><code>${code.trimEnd()}</code></pre>`
+    );
+    return `@@CODEBLOCK_${idx}@@`;
+  });
+
+  const formatInline = (line: string): string =>
+    line
+      .replace(/`([^`]+)`/g, '<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">$1</code>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer" class="text-[var(--accent-text)] underline">$1</a>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold text-slate-900 dark:text-slate-100">$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+  const lines = withCodeBlocks.split(/\r?\n/);
+  const out: string[] = [];
+  let inList = false;
+
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+      continue;
+    }
+    if (trimmed.startsWith('@@CODEBLOCK_') && trimmed.endsWith('@@')) {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+      const idx = Number(trimmed.slice(12, -2));
+      out.push(blocks[idx] ?? '');
+      continue;
+    }
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+      const level = headingMatch[1].length;
+      const cls =
+        level === 1
+          ? 'mt-2 mb-1 text-sm font-semibold text-slate-900 dark:text-slate-100'
+          : 'mt-2 mb-1 text-xs font-semibold text-slate-900 dark:text-slate-100';
+      out.push(`<h${level} class="${cls}">${formatInline(headingMatch[2])}</h${level}>`);
+      continue;
+    }
+    const listMatch = trimmed.match(/^[-*+]\s+(.+)$/);
+    if (listMatch) {
+      if (!inList) {
+        out.push('<ul class="my-1.5 list-disc space-y-1 pl-4">');
+        inList = true;
+      }
+      out.push(`<li>${formatInline(listMatch[1])}</li>`);
+      continue;
+    }
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+    out.push(`<p class="my-1 leading-relaxed">${formatInline(trimmed)}</p>`);
+  }
+  if (inList) out.push('</ul>');
+  return out.join('\n');
+}
+
+/**
+ * Resolves the canonical remote registry web URL for a package's primary channel.
+ *
+ * @param pkg - Target {@link PackageRecord}.
+ * @returns `{ channel, label, url }` or `null` if no registry URL can be built.
+ */
+export function packageRegistryUrl(
+  pkg: Pick<PackageRecord, 'ecosystem' | 'channels' | 'name'>
+): { channel: RegistryChannel; label: string; url: string } | null {
+  const eco = inferEcosystem(pkg);
+  const ch = primaryChannelForEcosystem(eco);
+  const slug = pkg.channels[ch] || pkg.name;
+  if (!slug) return null;
+
+  let url: string | null = null;
+  switch (ch) {
+    case 'npm':
+      url = `https://www.npmjs.com/package/${slug}`;
+      break;
+    case 'jsr':
+      url = `https://jsr.io/${slug}`;
+      break;
+    case 'rubygems':
+      url = `https://rubygems.org/gems/${encodeURIComponent(slug)}`;
+      break;
+    case 'pypi':
+      url = `https://pypi.org/project/${encodeURIComponent(slug)}/`;
+      break;
+    case 'cargo':
+      url = `https://crates.io/crates/${encodeURIComponent(slug)}`;
+      break;
+    case 'composer':
+      url = `https://packagist.org/packages/${slug}`;
+      break;
+    case 'nuget':
+      url = `https://www.nuget.org/packages/${encodeURIComponent(slug)}`;
+      break;
+    case 'choco':
+      url = `https://community.chocolatey.org/packages/${encodeURIComponent(slug)}`;
+      break;
+    case 'psgallery':
+      url = `https://www.powershellgallery.com/packages/${encodeURIComponent(slug)}`;
+      break;
+    case 'hex':
+      url = `https://hex.pm/packages/${encodeURIComponent(slug)}`;
+      break;
+    case 'flathub':
+      url = `https://flathub.org/apps/${encodeURIComponent(slug)}`;
+      break;
+    case 'aur':
+      url = `https://aur.archlinux.org/packages/${encodeURIComponent(slug)}`;
+      break;
+    case 'snap':
+      url = `https://snapcraft.io/${encodeURIComponent(slug)}`;
+      break;
+    case 'dockerhub':
+      url = slug.includes('/')
+        ? `https://hub.docker.com/r/${slug}`
+        : `https://hub.docker.com/_/${slug}`;
+      break;
+    case 'vscode':
+      url = `https://marketplace.visualstudio.com/items?itemName=${encodeURIComponent(slug)}`;
+      break;
+    case 'openvsx':
+      url = `https://open-vsx.org/extension/${slug.replace('.', '/')}`;
+      break;
+    case 'github':
+      url = `https://github.com/${slug.replace(/^gh\//, '')}`;
+      break;
+    case 'gitlab':
+      url = `https://gitlab.com/${slug}`;
+      break;
+    default:
+      break;
+  }
+  return url ? { channel: ch, label: channelLabel(ch), url } : null;
+}
+
+/**
+ * Infers a repository changelog/releases URL for GitHub or GitLab repositories.
+ *
+ * @param repository - Package repository URL.
+ * @returns Releases/changelog URL, or `null` if unavailable.
+ */
+export function changelogUrlForPackage(repository?: string | null): string | null {
+  const clean = safeExternalUrl(repository);
+  if (!clean) return null;
+  try {
+    const parsed = new URL(clean);
+    const host = parsed.hostname.toLowerCase();
+    const trimmedPath = parsed.pathname.replace(/\/+$/, '');
+    if (host === 'github.com') return `${parsed.origin}${trimmedPath}/releases`;
+    if (host === 'gitlab.com') return `${parsed.origin}${trimmedPath}/-/releases`;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function downloadFile(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }

@@ -88,4 +88,19 @@ describe('server/db batch & paginated queries', () => {
     assert.equal(breakdown.packageCount, 5);
     assert.ok(breakdown.hotKb >= 1);
   });
+
+  it('finds exact package names and packages shared by a project', async () => {
+    const record = makePkg(1);
+    await db.upsertPackageInDb({
+      ...record,
+      usedIn: [{ repoName: '@test/web', pinnedVersion: '^1.0', file: 'package.json' }],
+    });
+    await db.upsertPackageInDb({ ...makePkg(11), latestVersion: '' });
+
+    const byName = await db.queryPackagesFromDb({ names: ['@TEST/PKG-1'] });
+    assert.deepEqual(byName.items.map((pkg) => pkg.id), [record.id]);
+    const byProject = await db.queryPackagesFromDb({ scope: '@test/web' });
+    assert.deepEqual(byProject.items.map((pkg) => pkg.id), [record.id]);
+    assert.equal((await db.loadPackageByIdFromDb('pkg-javascript-11'))?.latestVersion, '');
+  });
 });

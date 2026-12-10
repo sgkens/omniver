@@ -18,10 +18,10 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'snapshot.json'],
         manifest: {
           id: base,
-          name: 'PkgPulse — Multi-Ecosystem Package Telemetry',
-          short_name: 'PkgPulse',
+          name: 'Omniver — Multi-Ecosystem Package Telemetry',
+          short_name: 'Omniver',
           description:
-            'Offline-first telemetry dashboard for JS, Python, Ruby, Rust, PHP, .NET, Chocolatey, and PowerShell package downloads, CDN hits, security advisories, and releases.',
+            'Offline-first dashboard for package downloads, releases, adoption trends, and advisories across registries.',
           theme_color: '#0f172a',
           background_color: '#f8fafc',
           display: 'standalone',

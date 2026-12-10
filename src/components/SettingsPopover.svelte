@@ -3,8 +3,8 @@
   import { untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { fly } from 'svelte/transition';
-  import { ACCENT_PRESETS } from '../lib/theme';
-  import type { AccentColor, AppSettings, StorageBackendInfo } from '../lib/types';
+  import { ACCENT_PRESETS, isDarkTheme, THEME_PRESETS } from '../lib/theme';
+  import type { AccentColor, AppSettings, StorageBackendInfo, ThemeMode } from '../lib/types';
 
   interface Props {
     settings: AppSettings;
@@ -50,12 +50,30 @@
       onclick={onToggleTheme}
       class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer"
     >
-      {#if settings.theme === 'dark'}
+      {#if isDarkTheme(settings.theme)}
         <Moon class="h-3.5 w-3.5" /> Dark
       {:else}
         <Sun class="h-3.5 w-3.5" /> Light
       {/if}
     </button>
+  </div>
+
+  <div class="mt-3 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+    <label for="omniver-theme-select">Theme</label>
+    <select
+      id="omniver-theme-select"
+      value={settings.theme}
+      onchange={(e) =>
+        onUpdateSettings({
+          ...settings,
+          theme: (e.currentTarget as HTMLSelectElement).value as ThemeMode,
+        })}
+      class="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+    >
+      {#each THEME_PRESETS as preset (preset.id)}
+        <option value={preset.id}>{preset.label}</option>
+      {/each}
+    </select>
   </div>
 
   <div class="mt-3 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
@@ -78,22 +96,56 @@
     </div>
   </div>
 
-  <label class="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400 cursor-pointer">
-    <span>Auto-sync stale (&gt;12h)</span>
-    <input
-      type="checkbox"
-      checked={settings.autoSyncOnline}
-      onchange={() => onUpdateSettings({ ...settings, autoSyncOnline: !settings.autoSyncOnline })}
-      class="h-3.5 w-3.5 accent-[var(--accent-600)]"
-    />
-  </label>
+  <div class="mt-3 space-y-2 border-t border-slate-100 pt-2.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
+    <label class="flex items-center justify-between cursor-pointer">
+      <span>Auto-sync stale packages</span>
+      <input
+        type="checkbox"
+        checked={settings.autoSyncOnline}
+        onchange={() => {
+          const nextEnabled = !settings.autoSyncOnline;
+          const hrs = settings.autoSyncIntervalHours && settings.autoSyncIntervalHours > 0 ? settings.autoSyncIntervalHours : 12;
+          onUpdateSettings({ ...settings, autoSyncOnline: nextEnabled, autoSyncIntervalHours: hrs });
+          if (storageBackend.mode === 'server') {
+            onUpdateSchedule?.(nextEnabled ? hrs : 0);
+          }
+        }}
+        class="h-3.5 w-3.5 accent-[var(--accent-600)]"
+      />
+    </label>
+
+    <div class="flex items-center justify-between">
+      <label for="omniver-autosync-interval" class="text-[11px] text-slate-500 dark:text-slate-400">Sync interval</label>
+      <select
+        id="omniver-autosync-interval"
+        disabled={!settings.autoSyncOnline}
+        value={String(settings.autoSyncIntervalHours && settings.autoSyncIntervalHours > 0 ? settings.autoSyncIntervalHours : 12)}
+        onchange={(e) => {
+          const hrs = Number((e.currentTarget as HTMLSelectElement).value) || 12;
+          scheduleDraft = String(hrs);
+          onUpdateSettings({ ...settings, autoSyncIntervalHours: hrs });
+          if (storageBackend.mode === 'server' && settings.autoSyncOnline) {
+            onUpdateSchedule?.(hrs);
+          }
+        }}
+        class="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-800 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+      >
+        <option value="1">Every 1h</option>
+        <option value="6">Every 6h</option>
+        <option value="12">Every 12h</option>
+        <option value="24">Every 24h</option>
+        <option value="48">Every 48h</option>
+        <option value="168">Every 7d</option>
+      </select>
+    </div>
+  </div>
 
   {#if storageBackend.mode === 'server'}
     <div class="mt-3 space-y-2.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
       <div class="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-        <label for="pkgpulse-cron-hours">Server Cron</label>
+        <label for="omniver-cron-hours">Server Cron</label>
         <select
-          id="pkgpulse-cron-hours"
+          id="omniver-cron-hours"
           bind:value={scheduleDraft}
           onchange={() => {
             const hrs = Number(scheduleDraft) || 0;
@@ -111,7 +163,7 @@
 
       <div>
         <div class="flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400">
-          <label for="pkgpulse-webhook-url">Alert Webhook (Slack/Discord)</label>
+          <label for="omniver-webhook-url">Alert Webhook (Slack/Discord)</label>
           <input
             type="checkbox"
             checked={Boolean(settings.alertsEnabled)}
@@ -122,7 +174,7 @@
         </div>
         <div class="mt-1 flex items-center gap-1.5">
           <input
-            id="pkgpulse-webhook-url"
+            id="omniver-webhook-url"
             type="url"
             bind:value={webhookDraft}
             placeholder="https://hooks.slack.com/..."
@@ -145,12 +197,12 @@
 
   {#if storageBackend.writeProtected}
     <div class="mt-3 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-      <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400" for="pkgpulse-write-token">
+      <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400" for="omniver-write-token">
         Server Write Token
       </label>
       <div class="mt-1 flex items-center gap-1.5">
         <input
-          id="pkgpulse-write-token"
+          id="omniver-write-token"
           type="password"
           bind:value={tokenDraft}
           placeholder="Bearer token"

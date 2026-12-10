@@ -37,6 +37,7 @@
     defaultEcosystem?: Ecosystem;
     defaultTab?: 'single' | 'discover' | 'manifest';
     existingPackageNames?: string[];
+    onImportManifest?: (pkgs: PackageRecord[], syncLive: boolean) => void;
     onClose: () => void;
     onAddPackage: (pkg: PackageRecord, syncLive: boolean) => void;
     onBatchAddPackages?: (pkgs: PackageRecord[], syncLive: boolean) => void;
@@ -48,6 +49,7 @@
     defaultEcosystem = 'javascript',
     defaultTab = 'single',
     existingPackageNames = [],
+    onImportManifest,
     onClose,
     onAddPackage,
     onBatchAddPackages,
@@ -65,6 +67,9 @@
     | 'psgallery';
 
   let mode = $state<'single' | 'discover' | 'manifest'>('single');
+  function focusPackageName(input: HTMLInputElement) {
+    input.focus();
+  }
   let ecosystem = $state<Ecosystem>('javascript');
   let lastDefaultEco: Ecosystem | null = null;
   let lastDefaultTab: string | null = null;
@@ -276,12 +281,12 @@
       id: 'docker',
       label: 'Docker Hub',
       icon: Package,
-      placeholder: 'library/nginx, sgkens/pkgpulse...',
+      placeholder: 'library/nginx, library/redis...',
       registryTitle: 'Docker Hub Repository',
       registryHint: 'Syncs pull counts, tags, image sizes, and descriptions from Docker Hub v2.',
       examples: [
         { label: 'nginx', name: 'library/nginx' },
-        { label: 'sgkens/pkgpulse', name: 'sgkens/pkgpulse' },
+        { label: 'library/redis', name: 'library/redis' },
       ],
     },
     {
@@ -421,7 +426,7 @@
       detectedSummary = `Found v${result.latestVersion} on ${foundChannels.join(' · ')}`;
     } else {
       lookupState = 'not-found';
-      detectedSummary = 'Not found on public registries — you can still add it manually';
+      detectedSummary = 'Registry lookup returned no match. Check the name or add it to sync later.';
     }
   }
 
@@ -543,9 +548,7 @@
         await runLookup(cleanName, ecosystem, jsrSlug);
       }
 
-      const resolvedVersion = initialVersion.trim() || '0.1.0';
-      const now = new Date().toISOString();
-      const today = now.slice(0, 10);
+      const resolvedVersion = initialVersion.trim();
 
       const normalizedJs = ecosystem === 'javascript' ? normalizeJsName(cleanName) : cleanName;
       const primaryCh = primaryChannelForEcosystem(ecosystem);
@@ -567,15 +570,6 @@
             ? { vscode: slugVal, openvsx: slugVal }
             : { [primaryCh]: slugVal };
 
-      const defaultChannel: RegistryChannel =
-        ecosystem === 'javascript'
-          ? useNpm
-            ? 'npm'
-            : useJsr
-              ? 'jsr'
-              : 'jsdelivr'
-          : primaryCh;
-
       const record: PackageRecord = {
         id: `${slugId(cleanName)}-${Date.now().toString(36)}`,
         name: cleanName,
@@ -586,32 +580,8 @@
         repository,
         channels,
         latestVersion: resolvedVersion,
-        dailySeries: [
-          {
-            date: today,
-            npm: 0,
-            jsr: 0,
-            jsdelivr: 0,
-            umd: 0,
-            rubygems: 0,
-            pypi: 0,
-            cargo: 0,
-            composer: 0,
-            nuget: 0,
-            choco: 0,
-            psgallery: 0,
-          },
-        ],
-        releases: [
-          {
-            id: `rel-${Date.now()}`,
-            version: resolvedVersion,
-            date: today,
-            channel: defaultChannel,
-            tag: 'latest',
-            notes: 'Added to PkgPulse tracker',
-          },
-        ],
+        dailySeries: [],
+        releases: [],
         lastSyncedAt: null,
         syncSource: 'manual',
       };
@@ -695,19 +665,15 @@
     }
     const next: Record<string, boolean> = {};
     for (const p of parsedManifest.packages) {
-      if (!existingSet.has(p.name.toLowerCase())) {
-        next[p.name] = true;
-      }
+      next[p.name] = true;
     }
     manifestSelected = next;
-    if (!manifestScopeOverride && parsedManifest.projectScope) {
-      manifestScopeOverride = parsedManifest.projectScope;
-    }
+
   });
 
   const manifestSelectedCount = $derived(
     (parsedManifest?.packages ?? []).filter(
-      (p) => manifestSelected[p.name] && !existingSet.has(p.name.toLowerCase())
+      (p) => manifestSelected[p.name]
     ).length
   );
 
@@ -721,28 +687,30 @@
   function importManifestPackages() {
     if (!parsedManifest) return;
     const chosen = parsedManifest.packages.filter(
-      (p) => manifestSelected[p.name] && !existingSet.has(p.name.toLowerCase())
+      (p) => manifestSelected[p.name]
     );
     if (chosen.length === 0) return;
 
+    const project = manifestScopeOverride.trim() || parsedManifest.projectName;
+    if (!project) return;
     const scope = manifestScopeOverride.trim() || parsedManifest.projectScope;
     const records = chosen.map((item) =>
       buildPackageRecordFromManifest(
         item.name,
         parsedManifest.ecosystem,
         scope,
-        item.version
-          ? {
-              repoName: parsedManifest.projectScope,
-              pinnedVersion: item.version,
-              file: manifestFilename || parsedManifest.detectedFormat,
-              dev: item.dev,
-            }
-          : undefined
+        {
+          repoName: project,
+          pinnedVersion: item.version ?? '',
+          file: manifestFilename || parsedManifest.detectedFormat,
+          dev: item.dev,
+        }
       )
     );
 
-    if (onBatchAddPackages) {
+    if (onImportManifest) {
+      onImportManifest(records, isOnline && syncOnAdd);
+    } else if (onBatchAddPackages) {
       onBatchAddPackages(records, isOnline && syncOnAdd);
     } else {
       for (const r of records) {
@@ -853,11 +821,12 @@
 
         <div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <label class="block text-xs font-medium text-slate-700 sm:col-span-2 dark:text-slate-300">
+            <label class="block text-xs font-medium text-slate-700 sm:col-span-3 dark:text-slate-300">
               Package Name
               <input
                 type="text"
                 required
+                use:focusPackageName
                 value={pkgName}
                 oninput={(e) => handleNameInput((e.currentTarget as HTMLInputElement).value)}
                 placeholder={activeMeta.placeholder}
@@ -865,18 +834,6 @@
               />
             </label>
 
-            <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Scope / Group
-              <input
-                type="text"
-                value={customScope}
-                oninput={(e) => handleScopeInput((e.currentTarget as HTMLInputElement).value)}
-                placeholder={ecosystem === 'javascript'
-                  ? defaultScope || parseScope(pkgName, 'javascript')
-                  : parseScope(pkgName, ecosystem)}
-                class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-3 font-mono text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              />
-            </label>
           </div>
 
           {#if lookupState === 'loading'}
@@ -896,143 +853,161 @@
           {/if}
         </div>
 
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <label class="block text-xs font-medium text-slate-700 sm:col-span-2 dark:text-slate-300">
-            Description (auto-filled)
-            <input
-              type="text"
-              value={description}
-              oninput={(e) => {
-                description = (e.currentTarget as HTMLInputElement).value;
-                descriptionEdited = true;
-              }}
-              placeholder="Auto-populated from registry"
-              class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
-          </label>
-          <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">
-            Version (auto-detected)
-            <input
-              type="text"
-              value={initialVersion}
-              oninput={(e) => {
-                initialVersion = (e.currentTarget as HTMLInputElement).value;
-                versionEdited = true;
-              }}
-              placeholder={isOnline ? 'Auto-detected' : '1.0.0'}
-              class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-3 font-mono text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
-          </label>
-        </div>
-
-        <!-- Ecosystem-specific Channel Config -->
-        {#if ecosystem === 'javascript'}
-          <div class="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium text-slate-700 dark:text-slate-300">Channels & Registry Identifiers</span>
-              {#if jsrEdited}
-                <button
-                  type="button"
-                  onclick={() => {
-                    jsrEdited = false;
-                    jsrSlug = computeJsrFromScope(pkgName, customScope || defaultScope);
-                    scheduleLookup(pkgName, ecosystem, jsrSlug);
+        <details class="rounded-md border border-slate-200 p-3 dark:border-slate-800">
+          <summary class="cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">Advanced tracking options</summary>
+          <div class="mt-3 space-y-3">
+                <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Scope / Group
+                  <input
+                    type="text"
+                    value={customScope}
+                    oninput={(e) => handleScopeInput((e.currentTarget as HTMLInputElement).value)}
+                    placeholder={ecosystem === 'javascript'
+                      ? defaultScope || parseScope(pkgName, 'javascript')
+                      : parseScope(pkgName, ecosystem)}
+                    class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-3 font-mono text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                </label>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label class="block text-xs font-medium text-slate-700 sm:col-span-2 dark:text-slate-300">
+                Description (auto-filled)
+                <input
+                  type="text"
+                  value={description}
+                  oninput={(e) => {
+                    description = (e.currentTarget as HTMLInputElement).value;
+                    descriptionEdited = true;
                   }}
-                  class="text-[11px] text-[var(--accent-text)] hover:underline cursor-pointer"
-                >
-                  Sync JSR from scope
-                </button>
-              {/if}
-            </div>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  bind:checked={useNpm}
-                  onchange={() => (channelsEdited = true)}
-                  class="rounded border-slate-300"
-                />
-                <span class="w-16 shrink-0">npm</span>
-                <input
-                  type="text"
-                  disabled={!useNpm}
-                  bind:value={npmSlug}
-                  oninput={() => (channelsEdited = true)}
-                  placeholder={pkgName || 'pkg-name'}
-                  class="h-7 w-full rounded border border-slate-200 bg-white px-2 font-mono text-[11px] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900"
+                  placeholder="Auto-populated from registry"
+                  class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               </label>
-
-              <label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  bind:checked={useJsr}
-                  onchange={() => (channelsEdited = true)}
-                  class="rounded border-slate-300"
-                />
-                <span class="w-16 shrink-0">JSR</span>
+              <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Version (auto-detected)
                 <input
                   type="text"
-                  value={jsrSlug}
-                  oninput={(e) => handleJsrSlugInput((e.currentTarget as HTMLInputElement).value)}
-                  placeholder={computeJsrFromScope(pkgName, customScope || defaultScope) || '@jsr-scope/pkg'}
-                  class="h-7 w-full rounded border border-slate-200 bg-white px-2 font-mono text-[11px] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                />
-              </label>
-
-              <label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  bind:checked={useJsdelivr}
-                  onchange={() => (channelsEdited = true)}
-                  class="rounded border-slate-300"
-                />
-                <span class="w-16 shrink-0">jsDelivr</span>
-                <input
-                  type="text"
-                  disabled={!useJsdelivr}
-                  bind:value={jsdelivrSlug}
-                  oninput={() => (channelsEdited = true)}
-                  placeholder={pkgName || 'pkg-name or gh/user/repo'}
-                  class="h-7 w-full rounded border border-slate-200 bg-white px-2 font-mono text-[11px] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900"
-                />
-              </label>
-
-              <label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  bind:checked={useUmd}
-                  onchange={() => (channelsEdited = true)}
-                  class="rounded border-slate-300"
-                />
-                <span class="w-16 shrink-0">UMD/unpkg</span>
-                <input
-                  type="text"
-                  disabled={!useUmd}
-                  bind:value={umdSlug}
-                  oninput={() => (channelsEdited = true)}
-                  placeholder={pkgName || 'pkg-name'}
-                  class="h-7 w-full rounded border border-slate-200 bg-white px-2 font-mono text-[11px] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900"
+                  value={initialVersion}
+                  oninput={(e) => {
+                    initialVersion = (e.currentTarget as HTMLInputElement).value;
+                    versionEdited = true;
+                  }}
+                  placeholder={isOnline ? 'Auto-detected' : '1.0.0'}
+                  class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-3 font-mono text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               </label>
             </div>
+
+            <!-- Ecosystem-specific Channel Config -->
+            {#if ecosystem === 'javascript'}
+              <div class="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-medium text-slate-700 dark:text-slate-300">Channels & Registry Identifiers</span>
+                  {#if jsrEdited}
+                    <button
+                      type="button"
+                      onclick={() => {
+                        jsrEdited = false;
+                        jsrSlug = computeJsrFromScope(pkgName, customScope || defaultScope);
+                        scheduleLookup(pkgName, ecosystem, jsrSlug);
+                      }}
+                      class="text-[11px] text-[var(--accent-text)] hover:underline cursor-pointer"
+                    >
+                      Sync JSR from scope
+                    </button>
+                  {/if}
+                </div>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      bind:checked={useNpm}
+                      onchange={() => (channelsEdited = true)}
+                      class="rounded border-slate-300"
+                    />
+                    <span class="w-16 shrink-0">npm</span>
+                    <input
+                      type="text"
+                      disabled={!useNpm}
+                      bind:value={npmSlug}
+                      oninput={() => (channelsEdited = true)}
+                      placeholder={pkgName || 'pkg-name'}
+                      class="h-7 w-full rounded border border-slate-200 bg-white px-2 font-mono text-[11px] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </label>
+
+                  <label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      bind:checked={useJsr}
+                      onchange={() => (channelsEdited = true)}
+                      class="rounded border-slate-300"
+                    />
+                    <span class="w-16 shrink-0">JSR</span>
+                    <input
+                      type="text"
+                      value={jsrSlug}
+                      oninput={(e) => handleJsrSlugInput((e.currentTarget as HTMLInputElement).value)}
+                      placeholder={computeJsrFromScope(pkgName, customScope || defaultScope) || '@jsr-scope/pkg'}
+                      class="h-7 w-full rounded border border-slate-200 bg-white px-2 font-mono text-[11px] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </label>
+
+                  <label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      bind:checked={useJsdelivr}
+                      onchange={() => (channelsEdited = true)}
+                      class="rounded border-slate-300"
+                    />
+                    <span class="w-16 shrink-0">jsDelivr</span>
+                    <input
+                      type="text"
+                      disabled={!useJsdelivr}
+                      bind:value={jsdelivrSlug}
+                      oninput={() => (channelsEdited = true)}
+                      placeholder={pkgName || 'pkg-name or gh/user/repo'}
+                      class="h-7 w-full rounded border border-slate-200 bg-white px-2 font-mono text-[11px] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </label>
+
+                  <label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      bind:checked={useUmd}
+                      onchange={() => (channelsEdited = true)}
+                      class="rounded border-slate-300"
+                    />
+                    <span class="w-16 shrink-0">UMD/unpkg</span>
+                    <input
+                      type="text"
+                      disabled={!useUmd}
+                      bind:value={umdSlug}
+                      oninput={() => (channelsEdited = true)}
+                      placeholder={pkgName || 'pkg-name'}
+                      class="h-7 w-full rounded border border-slate-200 bg-white px-2 font-mono text-[11px] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </label>
+                </div>
+              </div>
+            {:else}
+              <div class="rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
+                <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  {activeMeta.registryTitle}
+                  <input
+                    type="text"
+                    bind:value={singleChannelSlug}
+                    placeholder={pkgName || activeMeta.placeholder}
+                    class="mt-1 h-8 w-full rounded border border-slate-200 bg-white px-2.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </label>
+                <p class="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {activeMeta.registryHint}
+                </p>
+              </div>
+            {/if}
+
           </div>
-        {:else}
-          <div class="rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
-            <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              {activeMeta.registryTitle}
-              <input
-                type="text"
-                bind:value={singleChannelSlug}
-                placeholder={pkgName || activeMeta.placeholder}
-                class="mt-1 h-8 w-full rounded border border-slate-200 bg-white px-2.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              />
-            </label>
-            <p class="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              {activeMeta.registryHint}
-            </p>
-          </div>
-        {/if}
+        </details>
 
         <label class="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
           <input type="checkbox" bind:checked={syncOnAdd} disabled={!isOnline} class="rounded border-slate-300" />
@@ -1333,19 +1308,18 @@
               <input
                 type="text"
                 bind:value={manifestScopeOverride}
-                placeholder="Scope group (e.g. {parsedManifest.projectScope})"
+                aria-label="Project name"
+                placeholder={parsedManifest.projectName || 'Name this project'}
                 class="h-7 w-48 rounded border border-slate-200 bg-white px-2 font-mono text-[11px] text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </div>
 
             <div class="smooth-scroll max-h-48 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
               {#each parsedManifest.packages as dep (dep.name)}
-                {@const alreadyTracked = existingSet.has(dep.name.toLowerCase())}
-                <label class="flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/40 {alreadyTracked ? 'opacity-50' : ''}">
+                <label class="flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/40">
                   <span class="flex min-w-0 items-center gap-2">
                     <input
                       type="checkbox"
-                      disabled={alreadyTracked}
                       checked={Boolean(manifestSelected[dep.name])}
                       onchange={(e) => {
                         manifestSelected = {
@@ -1358,7 +1332,7 @@
                     <span class="truncate font-mono text-slate-900 dark:text-slate-100">{dep.name}</span>
                   </span>
                   <span class="font-mono text-[10px] text-slate-400 shrink-0">
-                    {alreadyTracked ? 'Tracked' : dep.dev ? 'dev' : 'prod'}
+                    {dep.version || 'Any version'} · {dep.dev ? 'dev' : 'prod'}
                   </span>
                 </label>
               {/each}
@@ -1386,7 +1360,7 @@
             <button
               type="button"
               onclick={importManifestPackages}
-              disabled={manifestSelectedCount === 0}
+              disabled={manifestSelectedCount === 0 || !(manifestScopeOverride.trim() || parsedManifest?.projectName)}
               class="rounded-md bg-[var(--accent-600)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--accent-700)] disabled:opacity-50 cursor-pointer transition-colors"
             >
               Import {manifestSelectedCount > 0 ? `(${manifestSelectedCount})` : ''}
