@@ -31,7 +31,7 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_MONTH_RE = /^\d{4}-\d{2}$/;
 
 const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'light',
+  theme: 'system',
   accentColor: 'blue',
   gitlabNamespace: 'your-username',
   gitlabRepo: 'pkgpulse-analytics',

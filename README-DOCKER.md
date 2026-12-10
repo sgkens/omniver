@@ -3,9 +3,9 @@
     <h1>PkgPulse</h1>
     <p><strong>Multi-ecosystem package telemetry, release tracking, security advisory auditing, and multi-year analytics dashboard.</strong></p>
 
-[![License](https://img.shields.io/github/license/sgkens/pkgpulse?style=flat-square)](https://github.com/sgkens/pkgpulse/blob/main/LICENSE)
-[![DockerVersion](https://img.shields.io/docker/v/sgkens/pkgpulse?sort=semver&style=flat-square&label=docker)](https://hub.docker.com/r/sgkens/pkgpulse)
-[![Docker Pulls](https://img.shields.io/docker/pulls/sgkens/pkgpulse?style=flat-square)](https://hub.docker.com/r/sgkens/pkgpulse)
+[![License](https://img.shields.io/github/license/sgkens/pkgpulse?style=flat-square&labelColor=0f172a&color=3b82f6)](https://github.com/sgkens/pkgpulse/blob/main/LICENSE)
+[![DockerVersion](https://img.shields.io/docker/v/sgkens/pkgpulse?sort=semver&style=flat-square&label=docker&labelColor=0f172a&color=3b82f6)](https://hub.docker.com/r/sgkens/pkgpulse)
+[![Docker Pulls](https://img.shields.io/docker/pulls/sgkens/pkgpulse?style=flat-square&labelColor=0f172a&color=3b82f6)](https://hub.docker.com/r/sgkens/pkgpulse)
 
 </div>
 

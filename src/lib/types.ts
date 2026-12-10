@@ -202,11 +202,23 @@ export interface PackageStatsSummary {
 
 export type AccentColor = 'blue' | 'indigo' | 'teal' | 'emerald' | 'amber' | 'rose';
 
+/** Supported appearance theme modes, including system auto-detection and curated dark palettes. */
+export type ThemeMode =
+  | 'system'
+  | 'light'
+  | 'dark'
+  | 'dark-led'
+  | 'tokyo-night'
+  | 'dracula'
+  | 'nord'
+  | 'catppuccin-mocha'
+  | 'gruvbox-dark';
+
 export type ChartKind = 'area' | 'line' | 'bar' | 'stackedBar';
 export type CompareBreakdownKind = 'bar' | 'donut' | 'radar';
 
 export interface AppSettings {
-  theme: 'light' | 'dark';
+  theme: ThemeMode;
   accentColor?: AccentColor;
   gitlabNamespace: string;
   gitlabRepo: string;

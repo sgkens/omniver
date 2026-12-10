@@ -21,7 +21,7 @@ const LS_PACKAGES_KEY = 'pkgpulse:packages:v1';
 const LS_SETTINGS_KEY = 'pkgpulse:settings:v1';
 
 const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'light',
+  theme: 'system',
   accentColor: 'blue',
   gitlabNamespace: 'your-username',
   gitlabRepo: 'pkgpulse-analytics',

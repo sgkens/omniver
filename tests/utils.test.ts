@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'bun:test';
 import { computeMonthlyRollups } from '../src/lib/historyArchive.ts';
+import { isDarkTheme, resolveEffectiveTheme } from '../src/lib/theme.ts';
 import type { DailyMetricPoint, PackageRecord } from '../src/lib/types.ts';
 import {
   buildMarkdownReport,
   buildMonthlyCsv,
   buildMonthlySeries,
   buildTimeSeriesCsv,
+  changelogUrlForPackage,
   channelLabel,
   computePackageHealth,
   computePackageStats,
@@ -20,9 +22,11 @@ import {
   formatSignedPct,
   mergeDailySeries,
   mergeDailySeriesFull,
+  packageRegistryUrl,
   parseScope,
   registryBadgeClass,
   registryColorClass,
+  renderSafeMarkdown,
   safeExternalUrl,
   splitHotAndColdSeries,
   trendColor,
@@ -190,5 +194,19 @@ describe('src/lib/utils helpers', () => {
     expect(monthlyCsv).toContain('month,');
     const md = buildMarkdownReport([pkg]);
     expect(md).toContain('@acme/logger');
+
+    const html = renderSafeMarkdown('# Release\n- **Added** `stats` [docs](https://example.com)\n<script>alert(1)</script>');
+    expect(html).toContain('<h1');
+    expect(html).toContain('<strong');
+    expect(html).not.toContain('<script>');
+
+    expect(packageRegistryUrl(pkg)?.url).toBe('https://www.npmjs.com/package/@acme/logger');
+    expect(changelogUrlForPackage('https://github.com/acme/logger')).toBe('https://github.com/acme/logger/releases');
+    expect(changelogUrlForPackage('https://gitlab.com/acme/logger')).toBe('https://gitlab.com/acme/logger/-/releases');
+
+    expect(isDarkTheme('tokyo-night')).toBe(true);
+    expect(isDarkTheme('dark-led')).toBe(true);
+    expect(isDarkTheme('light')).toBe(false);
+    expect(resolveEffectiveTheme('gruvbox-dark')).toBe('gruvbox-dark');
   });
 });

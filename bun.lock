@@ -6,6 +6,7 @@
       "name": "pkgpulse",
       "dependencies": {
         "@libsql/client": "^0.18.0",
+        "@staticcanvas/typeflow": "^0.36.0",
         "@sveltejs/vite-plugin-svelte": "^7.3.3",
         "@tailwindcss/vite": "^4.3.3",
         "@types/pg": "^8.23.1",
@@ -407,6 +408,8 @@
     "@rollup/rollup-win32-x64-gnu": ["@rollup/rollup-win32-x64-gnu@4.70.0", "", { "os": "win32", "cpu": "x64" }, "sha512-oKaMayyw9uPCMepkkX86Czsi6vIIxcR97LaHbquMj/ZyofuIzZh9775SKrZ2qlOv1GaWn26xVMjY6UTDaNRWyw=="],
 
     "@rollup/rollup-win32-x64-msvc": ["@rollup/rollup-win32-x64-msvc@4.70.0", "", { "os": "win32", "cpu": "x64" }, "sha512-ejNOwS5znjb+RDwxFUs5TEbegNKJKdjOIshIdfkrOwCFnbkANohWViT/7b3FNNimvaW13eevzrzFZrmBJ2IPIg=="],
+
+    "@staticcanvas/typeflow": ["@staticcanvas/typeflow@0.36.0", "", { "peerDependencies": { "@staticcanvas/logcad": "^0.6.0" }, "optionalPeers": ["@staticcanvas/logcad"] }, "sha512-pzLHvjYk5go80wjK+lsiaw1e2HAb6nnFPNhyuJWUZbuleempvqrobLnz5MVBh9jYGClPh7NH7D/W0NGiofet/A=="],
 
     "@sveltejs/acorn-typescript": ["@sveltejs/acorn-typescript@1.0.13", "", { "peerDependencies": { "acorn": "^8.9.0" } }, "sha512-wgKggnhZVL9Bfx1OaKKTrYY9BFRk6C8UAkQNUcIv1+llzYrIqy+RZm5HPKzn0NpEBvTVhTqB4kQyllZywsRBRQ=="],
 

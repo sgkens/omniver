@@ -1,3 +1,5 @@
+import { TypeFlowStats } from '@staticcanvas/typeflow/stats';
+
 /** Options configuring the {@link inView} Svelte intersection-observer action. */
 export interface InViewOptions {
   delay?: number;
@@ -87,6 +89,66 @@ export function sentinelObserve(node: HTMLElement, onIntersect: () => void) {
     },
     destroy() {
       observer.disconnect();
+    },
+  };
+}
+
+/** Options configuring the {@link animateStat} Svelte action powered by `@staticcanvas/typeflow/stats`. */
+export interface AnimateStatOptions {
+  /** Target numeric value to animate to. */
+  value: number;
+  /** Optional custom number formatter (e.g. `formatCompact`). */
+  formatter?: (value: number) => string;
+  /** Animation duration in milliseconds (defaults to `650`). */
+  duration?: number;
+}
+
+/**
+ * Svelte action that animates a numeric KPI element smoothly on mount and reactive updates
+ * using `@staticcanvas/typeflow/stats`.
+ *
+ * @param node - Target HTML element displaying the stat value.
+ * @param options - Numeric value, optional formatter, and duration.
+ * @returns Svelte action lifecycle object with `update` and `destroy`.
+ */
+export function animateStat(node: HTMLElement, options: AnimateStatOptions) {
+  let currentValue = Number.isFinite(options.value) ? options.value : 0;
+  let currentFormatter = options.formatter;
+
+  const formatOut = (val: number) =>
+    currentFormatter ? currentFormatter(val) : String(Math.round(val));
+
+  if (typeof window === 'undefined') {
+    node.textContent = formatOut(currentValue);
+    return {};
+  }
+
+  const stat = TypeFlowStats.create(node, {
+    from: 0,
+    to: currentValue,
+    duration: options.duration ?? 650,
+    easing: 'easeOutCubic',
+    trigger: 'visible-once',
+    respectReducedMotion: true,
+    formatter: (v) => formatOut(v),
+  });
+
+  return {
+    update(next: AnimateStatOptions) {
+      currentFormatter = next.formatter;
+      const nextVal = Number.isFinite(next.value) ? next.value : 0;
+      if (nextVal !== currentValue) {
+        currentValue = nextVal;
+        stat.update(nextVal, {
+          duration: next.duration ?? 500,
+          formatter: (v) => formatOut(v),
+        });
+      } else {
+        node.textContent = formatOut(currentValue);
+      }
+    },
+    destroy() {
+      stat.destroy();
     },
   };
 }

@@ -47,15 +47,20 @@
     onResetDefaultSnapshot,
   }: Props = $props();
 
-  let copiedCi = $state(false);
   let copiedBadge = $state(false);
-  let ciMode = $state<'pages' | 'scheduled' | 'github'>('scheduled');
   let importMessage = $state('');
   let confirmReset = $state(false);
   let exportingArchive = $state(false);
 
   let badgePkgId = $state<string>('');
   let badgeMetric = $state<'volume' | 'version' | 'health'>('volume');
+  let badgeStyle = $state<'flat-square' | 'flat' | 'plastic' | 'for-the-badge' | 'social'>('flat-square');
+  let badgeLabel = $state('');
+  let badgeColor = $state('');
+  let badgeLabelColor = $state('#0f172a');
+  let badgeLogo = $state('');
+  let badgeLogoColor = $state('#ffffff');
+  let badgeFormat = $state<'markdown' | 'html' | 'url'>('markdown');
 
   $effect(() => {
     if (!badgePkgId && packages.length > 0) {
@@ -74,153 +79,58 @@
     packages.reduce((acc, p) => acc + p.releases.length, 0)
   );
 
-  const pagesUrl = $derived(
-    `https://${settings.gitlabNamespace.trim() || 'your-username'}.gitlab.io/${settings.gitlabRepo.trim() || 'pkgpulse-analytics'}/`
-  );
-
-  const gitlabCiYaml = $derived.by(() => {
-    const repo = settings.gitlabRepo.trim() || 'pkgpulse-analytics';
-    if (ciMode === 'github') {
-      return `name: Sync & Deploy PkgPulse
-
-on:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "0 6 * * *"
-  workflow_dispatch:
-
-permissions:
-  contents: write
-  pages: write
-  id-token: write
-
-jobs:
-  sync:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - run: node scripts/update-snapshot.mjs
-      - run: |
-          git config user.name "PkgPulse Bot"
-          git config user.email "ci@pkgpulse.local"
-          git add public/snapshot.json
-          git diff --cached --quiet || git commit -m "chore(snapshot): automated telemetry sync"
-          git push
-
-  deploy:
-    needs: sync
-    if: always()
-    environment:
-      name: github-pages
-      url: \${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - run: npm ci
-      - run: VITE_BASE="/${repo}/" npm run build
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-      - id: deployment
-        uses: actions/deploy-pages@v4`;
-    }
-    if (ciMode === 'pages') {
-      return `image: node:22-alpine
-
-cache:
-  paths:
-    - node_modules/
-
-pages:
-  stage: deploy
-  script:
-    - npm ci
-    - VITE_BASE="/${repo}/" npm run build
-    - rm -rf public
-    - mv dist public
-  artifacts:
-    paths:
-      - public
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH`;
-    }
-
-    return `image: node:22-alpine
-
-stages:
-  - sync
-  - deploy
-
-cache:
-  paths:
-    - node_modules/
-
-snapshot-sync:
-  stage: sync
-  script:
-    - node scripts/update-snapshot.mjs
-    - git config user.name "PkgPulse Bot"
-    - git config user.email "ci@pkgpulse.local"
-    - git add public/snapshot.json
-    - git diff --cached --quiet || git commit -m "chore(snapshot): automated telemetry sync"
-    - git push "https://oauth2:\${CI_JOB_TOKEN}@\${CI_SERVER_HOST}/\${CI_PROJECT_PATH}.git" HEAD:$CI_DEFAULT_BRANCH
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-
-pages:
-  stage: deploy
-  script:
-    - npm ci
-    - VITE_BASE="/${repo}/" npm run build
-    - rm -rf public
-    - mv dist public
-  artifacts:
-    paths:
-      - public
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH`;
-  });
-
-  const badgeSnippet = $derived.by(() => {
-    if (!badgePackage) return '';
-    const stats = computePackageStats(badgePackage, 30);
+  const badgeDefaultColor = $derived.by(() => {
+    if (!badgePackage) return '3b82f6';
+    if (badgeMetric === 'volume') return '3b82f6';
+    if (badgeMetric === 'version') return '3b82f6';
     const health = computePackageHealth(badgePackage);
-    let label = 'pkgpulse';
-    let value = `v${badgePackage.latestVersion}`;
-    let color = '2563eb';
-
-    if (badgeMetric === 'volume') {
-      label = `${badgePackage.name} 30d`;
-      value = formatCompact(stats.total30d);
-      color = '0d9488';
-    } else if (badgeMetric === 'version') {
-      label = `${badgePackage.name}`;
-      value = `v${badgePackage.latestVersion}`;
-      color = '2563eb';
-    } else {
-      label = `${badgePackage.name} health`;
-      value = `${health.score}/100`;
-      color = health.score >= 75 ? '16a34a' : health.score >= 50 ? 'd97706' : 'dc2626';
-    }
-
-    const encodedLabel = encodeURIComponent(label.replace(/-/g, '--'));
-    const encodedValue = encodeURIComponent(value.replace(/-/g, '--'));
-    const imgUrl = `https://img.shields.io/badge/${encodedLabel}-${encodedValue}-${color}?style=flat-square`;
-    const targetUrl = `${pagesUrl}#pkg/${encodeURIComponent(badgePackage.id)}`;
-    return `[![${label}](${imgUrl})](${targetUrl})`;
+    return health.score >= 75 ? '16a34a' : health.score >= 50 ? 'd97706' : 'dc2626';
   });
 
   const badgePreviewUrl = $derived.by(() => {
-    const m = badgeSnippet.match(/\((https:\/\/img\.shields\.io\/badge\/[^)]+)\)/);
-    return m?.[1] ?? '';
+    if (!badgePackage) return '';
+    const stats = computePackageStats(badgePackage, 30);
+    const health = computePackageHealth(badgePackage);
+    let defaultLabel = badgePackage.name;
+    let value = `v${badgePackage.latestVersion}`;
+
+    if (badgeMetric === 'volume') {
+      defaultLabel = `${badgePackage.name} 30d`;
+      value = formatCompact(stats.total30d);
+    } else if (badgeMetric === 'health') {
+      defaultLabel = `${badgePackage.name} health`;
+      value = `${health.score}/100`;
+    }
+
+    const label = badgeLabel.trim() || defaultLabel;
+    const rawColor = (badgeColor.trim() || badgeDefaultColor).replace(/^#/, '');
+    const encodedLabel = encodeURIComponent(label.replace(/-/g, '--'));
+    const encodedValue = encodeURIComponent(value.replace(/-/g, '--'));
+
+    const params = new URLSearchParams({ style: badgeStyle });
+    if (badgeLabelColor.trim()) {
+      params.set('labelColor', badgeLabelColor.trim().replace(/^#/, ''));
+    }
+    if (badgeLogo.trim()) {
+      params.set('logo', badgeLogo.trim());
+      if (badgeLogoColor.trim()) {
+        params.set('logoColor', badgeLogoColor.trim().replace(/^#/, ''));
+      }
+    }
+
+    return `https://img.shields.io/badge/${encodedLabel}-${encodedValue}-${encodeURIComponent(rawColor)}?${params.toString()}`;
+  });
+
+  const badgeSnippet = $derived.by(() => {
+    if (!badgePackage || !badgePreviewUrl) return '';
+    const label = badgeLabel.trim() || badgePackage.name;
+    const baseHref = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : 'https://pkgpulse.app/';
+    const targetUrl = `${baseHref}#pkg/${encodeURIComponent(badgePackage.id)}`;
+    if (badgeFormat === 'url') return badgePreviewUrl;
+    if (badgeFormat === 'html') {
+      return `<a href="${targetUrl}"><img src="${badgePreviewUrl}" alt="${label}" /></a>`;
+    }
+    return `[![${label}](${badgePreviewUrl})](${targetUrl})`;
   });
 
   function downloadFile(filename: string, content: string, mime: string) {
@@ -396,16 +306,6 @@ pages:
     }
   }
 
-  async function copyCi() {
-    try {
-      await navigator.clipboard.writeText(gitlabCiYaml);
-      copiedCi = true;
-      setTimeout(() => (copiedCi = false), 2000);
-    } catch {
-      // ignore clipboard errors
-    }
-  }
-
   async function copyBadge() {
     if (!badgeSnippet) return;
     try {
@@ -553,99 +453,6 @@ pages:
         {/if}
       </div>
     </section>
-
-    <!-- GitLab Pages Static Deployment & Scheduled Sync Config -->
-    <section use:inView={{ delay: 75 }} class="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 class="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            GitLab Pages & Scheduled Sync
-          </h2>
-          <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Includes <code class="font-mono">scripts/update-snapshot.mjs</code> for self-updating scheduled GitLab pipelines.
-          </p>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <div class="flex items-center rounded-md border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-800 dark:bg-slate-950">
-            <button
-              type="button"
-              onclick={() => (ciMode = 'scheduled')}
-              class="rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer {ciMode === 'scheduled'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100'
-                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'}"
-            >
-              Auto-Sync + Pages
-            </button>
-            <button
-              type="button"
-              onclick={() => (ciMode = 'pages')}
-              class="rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer {ciMode === 'pages'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100'
-                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'}"
-            >
-              Pages Only
-            </button>
-            <button
-              type="button"
-              onclick={() => (ciMode = 'github')}
-              class="rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer {ciMode === 'github'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100'
-                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'}"
-            >
-              GitHub Actions
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onclick={copyCi}
-            class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-          >
-            {#if copiedCi}
-              <Check class="h-3.5 w-3.5 text-emerald-600" /> Copied
-            {:else}
-              <Copy class="h-3.5 w-3.5" /> Copy YAML
-            {/if}
-          </button>
-        </div>
-      </div>
-
-      <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
-          GitLab Namespace / Group
-          <input
-            type="text"
-            value={settings.gitlabNamespace}
-            oninput={(e) =>
-              onUpdateSettings({
-                ...settings,
-                gitlabNamespace: (e.currentTarget as HTMLInputElement).value,
-              })}
-            class="mt-1 h-8 w-full rounded border border-slate-200 bg-slate-50 px-2.5 font-mono text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-          />
-        </label>
-        <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
-          Repository Slug (Pages Base Path)
-          <input
-            type="text"
-            value={settings.gitlabRepo}
-            oninput={(e) =>
-              onUpdateSettings({
-                ...settings,
-                gitlabRepo: (e.currentTarget as HTMLInputElement).value,
-              })}
-            class="mt-1 h-8 w-full rounded border border-slate-200 bg-slate-50 px-2.5 font-mono text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-          />
-        </label>
-      </div>
-
-      <div class="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
-        Target URL: <code class="font-mono text-slate-700 dark:text-slate-300">{pagesUrl}</code>
-      </div>
-
-      <pre class="smooth-scroll mt-3 max-h-64 overflow-auto rounded-md border border-slate-200 bg-slate-950 p-3.5 font-mono text-[11px] leading-relaxed text-slate-100 dark:border-slate-800">{gitlabCiYaml}</pre>
-    </section>
   </div>
 
   <!-- Readme Shield Badge Generator -->
@@ -685,6 +492,16 @@ pages:
             <option value="health">Health Score</option>
           </select>
 
+          <select
+            bind:value={badgeFormat}
+            aria-label="Output format"
+            class="h-8 rounded border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          >
+            <option value="markdown">Markdown</option>
+            <option value="html">HTML</option>
+            <option value="url">Image URL</option>
+          </select>
+
           <button
             type="button"
             onclick={copyBadge}
@@ -693,10 +510,100 @@ pages:
             {#if copiedBadge}
               <Check class="h-3.5 w-3.5 text-emerald-600" /> Copied
             {:else}
-              <Copy class="h-3.5 w-3.5" /> Copy Markdown
+              <Copy class="h-3.5 w-3.5" /> Copy {badgeFormat === 'markdown' ? 'Markdown' : badgeFormat === 'html' ? 'HTML' : 'URL'}
             {/if}
           </button>
         </div>
+      </div>
+
+      <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+          Style
+          <select
+            bind:value={badgeStyle}
+            class="mt-1 h-8 w-full rounded border border-slate-200 bg-slate-50 px-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          >
+            <option value="flat-square">flat-square</option>
+            <option value="flat">flat</option>
+            <option value="plastic">plastic</option>
+            <option value="for-the-badge">for-the-badge</option>
+            <option value="social">social</option>
+          </select>
+        </label>
+
+        <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+          Custom Label
+          <input
+            type="text"
+            bind:value={badgeLabel}
+            placeholder="Auto"
+            class="mt-1 h-8 w-full rounded border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          />
+        </label>
+
+        <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+          Badge Color
+          <div class="mt-1 flex items-center gap-1.5">
+            <input
+              type="color"
+              value={badgeColor.startsWith('#') ? badgeColor : `#${badgeColor || badgeDefaultColor}`}
+              oninput={(e) => (badgeColor = (e.currentTarget as HTMLInputElement).value)}
+              class="h-8 w-8 shrink-0 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5 dark:border-slate-700"
+            />
+            <input
+              type="text"
+              bind:value={badgeColor}
+              placeholder={`#${badgeDefaultColor}`}
+              class="h-8 w-full min-w-0 rounded border border-slate-200 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+          </div>
+        </label>
+
+        <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+          Label Color
+          <div class="mt-1 flex items-center gap-1.5">
+            <input
+              type="color"
+              value={badgeLabelColor.startsWith('#') ? badgeLabelColor : `#${badgeLabelColor || '0f172a'}`}
+              oninput={(e) => (badgeLabelColor = (e.currentTarget as HTMLInputElement).value)}
+              class="h-8 w-8 shrink-0 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5 dark:border-slate-700"
+            />
+            <input
+              type="text"
+              bind:value={badgeLabelColor}
+              placeholder="#0f172a"
+              class="h-8 w-full min-w-0 rounded border border-slate-200 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+          </div>
+        </label>
+
+        <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+          Logo (SimpleIcons)
+          <input
+            type="text"
+            bind:value={badgeLogo}
+            placeholder="e.g. npm, pypi, rust"
+            class="mt-1 h-8 w-full rounded border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          />
+        </label>
+
+        <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+          Logo Color
+          <div class="mt-1 flex items-center gap-1.5">
+            <input
+              type="color"
+              value={badgeLogoColor.startsWith('#') ? badgeLogoColor : `#${badgeLogoColor || 'ffffff'}`}
+              oninput={(e) => (badgeLogoColor = (e.currentTarget as HTMLInputElement).value)}
+              class="h-8 w-8 shrink-0 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5 dark:border-slate-700"
+            />
+            <input
+              type="text"
+              bind:value={badgeLogoColor}
+              placeholder="#ffffff"
+              class="h-8 w-full min-w-0 rounded border border-slate-200 bg-slate-50 px-2 font-mono text-xs text-slate-900 focus:border-[var(--accent-500)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+          </div>
+        </label>
       </div>
 
       <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -709,34 +616,4 @@ pages:
       </div>
     </section>
   {/if}
-
-  <!-- Self-Hosted Server Persistence Options -->
-  <section use:inView={{ delay: 110 }} class="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-    <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">
-      Deployment Persistence Modes (Pages vs Self-Hosted Server)
-    </h2>
-    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-      PkgPulse auto-selects server persistence when running via <code class="font-mono">npm start</code> (<code class="font-mono">server.ts</code>), or falls back seamlessly to browser IndexedDB on static GitHub/GitLab Pages.
-    </p>
-    <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
-      <div class="rounded-md border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
-        <div class="text-xs font-semibold text-slate-900 dark:text-slate-100">1. Local SQLite (Default)</div>
-        <p class="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-          Zero-config file database at <code class="font-mono">./data/pkgpulse.db</code> (override with <code class="font-mono">SQLITE_PATH</code>). Ideal for Docker or single-server deployments.
-        </p>
-      </div>
-      <div class="rounded-md border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
-        <div class="text-xs font-semibold text-slate-900 dark:text-slate-100">2. Turso Cloud (libSQL)</div>
-        <p class="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-          Set <code class="font-mono">TURSO_DATABASE_URL</code> and <code class="font-mono">TURSO_AUTH_TOKEN</code> on the server to share persistent SQLite across stateless containers.
-        </p>
-      </div>
-      <div class="rounded-md border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
-        <div class="text-xs font-semibold text-slate-900 dark:text-slate-100">3. PostgreSQL (Optional)</div>
-        <p class="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-          Set <code class="font-mono">DATABASE_URL=postgresql://...</code> (plus optional <code class="font-mono">PG_SSL=true</code>) for Cloud SQL, Neon, or managed Postgres clusters.
-        </p>
-      </div>
-    </div>
-  </section>
 </div>

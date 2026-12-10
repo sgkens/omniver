@@ -3,13 +3,16 @@
     <h1>PkgPulse</h1>
     <p><strong>Multi-ecosystem package telemetry, release tracking, security advisory auditing, and multi-year analytics dashboard.</strong></p>
 
-[![License](https://img.shields.io/github/license/sgkens/pkgpulse?style=flat-square)](https://github.com/sgkens/pkgpulse/blob/main/LICENSE)
-[![BuildStatus](https://img.shields.io/github/actions/workflow/status/sgkens/pkgpulse/ci.yml?branch=main&style=flat-square&label=build)](https://github.com/sgkens/pkgpulse/actions/workflows/ci.yml)
-[![Codecov](https://img.shields.io/codecov/c/github/sgkens/pkgpulse?style=flat-square)](https://codecov.io/gh/sgkens/pkgpulse)
-[![GitHubRelease](https://img.shields.io/github/v/release/sgkens/pkgpulse?style=flat-square)](https://github.com/sgkens/pkgpulse/releases)
-[![GitHub Tags](https://img.shields.io/github/v/tag/sgkens/pkgpulse?style=flat-square)](https://github.com/sgkens/pkgpulse/tags)
-[![DockerVersion](https://img.shields.io/docker/v/sgkens/pkgpulse?sort=semver&style=flat-square&label=docker)](https://hub.docker.com/r/sgkens/pkgpulse)
-[![Docker Pulls](https://img.shields.io/docker/pulls/sgkens/pkgpulse?style=flat-square)](https://hub.docker.com/r/sgkens/pkgpulse)
+[![License](https://img.shields.io/github/license/sgkens/pkgpulse?style=flat-square&labelColor=0f172a&color=3b82f6)](https://github.com/sgkens/pkgpulse/blob/main/LICENSE)
+
+[![BuildStatus](https://img.shields.io/github/actions/workflow/status/sgkens/pkgpulse/ci.yml?branch=main&style=flat-square&label=build&labelColor=0f172a)](https://github.com/sgkens/pkgpulse/actions/workflows/ci.yml)
+[![GitHubRelease](https://img.shields.io/github/v/release/sgkens/pkgpulse?style=flat-square&labelColor=0f172a&color=3b82f6)](https://github.com/sgkens/pkgpulse/releases)
+[![GitHub Tags](https://img.shields.io/github/v/tag/sgkens/pkgpulse?style=flat-square&labelColor=0f172a&color=3b82f6)](https://github.com/sgkens/pkgpulse/tags)
+
+[![DockerVersion](https://img.shields.io/docker/v/sgkens/pkgpulse?sort=semver&style=flat-square&label=docker&labelColor=0f172a&color=3b82f6)](https://hub.docker.com/r/sgkens/pkgpulse)
+[![Docker Pulls](https://img.shields.io/docker/pulls/sgkens/pkgpulse?style=flat-square&labelColor=0f172a&color=3b82f6)](https://hub.docker.com/r/sgkens/pkgpulse)
+
+[![Codecov](https://img.shields.io/codecov/c/github/sgkens/pkgpulse?style=flat-square&labelColor=0f172a)](https://codecov.io/gh/sgkens/pkgpulse)
 
 </div>
 
@@ -87,7 +90,10 @@ kubectl apply -k k8s/
 VITE_BASE="/<repo-name>/" bun run build
 ```
 
-Deploy the generated `dist/` folder to GitHub Pages, GitLab Pages, or static Cloudflare Pages (with `VITE_BASE=/`). When no `server.ts` backend is present, PkgPulse automatically runs in **offline-first browser IndexedDB** mode seeded by `public/snapshot.json` and routes CORS-restricted lookups through public relay fallbacks.
+Deploy the generated `dist/` folder to GitHub Pages, GitLab Pages (see `.gitlab-ci.yml`), or static Cloudflare Pages (with `VITE_BASE=/`). When no `server.ts` backend is present, PkgPulse automatically runs in **offline-first browser IndexedDB** mode seeded by `public/snapshot.json` and routes CORS-restricted lookups through public relay fallbacks.
+
+- **Offline PWA Installation:** PkgPulse ships a Workbox service worker (`vite-plugin-pwa`). In Chrome, Edge, or Safari, use your browser's **Install App / Add to Home Screen** menu to install it as a standalone offline-capable desktop or mobile app.
+- **GitLab Pages & Scheduled Snapshot Sync:** `.gitlab-ci.yml` builds and publishes `dist/` to GitLab Pages on pushes to the default branch. Combine it with a GitLab Scheduled Pipeline running `bun scripts/update-snapshot.mjs` (or `node scripts/update-snapshot.mjs`) to refresh `public/snapshot.json` automatically without manual commits.
 
 ### 5. Headless Snapshot / Database Refresh (CI / Cron)
 
@@ -125,13 +131,13 @@ When running via `server.ts`, PkgPulse auto-detects the persistence driver in th
 
 See `.env.example`:
 
-| Variable               | Purpose                                                                                      | Default                |
-| :--------------------- | :------------------------------------------------------------------------------------------- | :--------------------- |
-| `PORT`                 | HTTP server port                                                                             | `3000`                 |
-| `STORAGE_DRIVER`       | `auto` \| `sqlite` \| `turso` \| `postgres` \| `disabled`                                    | `auto`                 |
-| `SQLITE_PATH`          | Path to local SQLite file (confined to workspace unless `ALLOW_EXTERNAL_SQLITE_PATH` is set) | `./data/pkgpulse.db`   |
-| `TURSO_DATABASE_URL`   | Turso / libSQL connection URL (`libsql://...` or `https://...`)                              | —                      |
-| `TURSO_AUTH_TOKEN`     | Turso authentication token                                                                   | —                      |
+| Variable                     | Purpose                                                                                      | Default                |
+| :--------------------------- | :------------------------------------------------------------------------------------------- | :--------------------- |
+| `PORT`                       | HTTP server port                                                                             | `3000`                 |
+| `STORAGE_DRIVER`             | `auto` \| `sqlite` \| `turso` \| `postgres` \| `disabled`                                    | `auto`                 |
+| `SQLITE_PATH`                | Path to local SQLite file (confined to workspace unless `ALLOW_EXTERNAL_SQLITE_PATH` is set) | `./data/pkgpulse.db`   |
+| `TURSO_DATABASE_URL`         | Turso / libSQL connection URL (`libsql://...` or `https://...`)                              | —                      |
+| `TURSO_AUTH_TOKEN`           | Turso authentication token                                                                   | —                      |
 | `DATABASE_URL`               | PostgreSQL connection string (`postgres://...` / `postgresql://...`)                         | —                      |
 | `PG_SSL`                     | PostgreSQL SSL toggle (`true` \| `require` \| `false`)                                       | Auto-detected from URL |
 | `PG_SSL_REJECT_UNAUTHORIZED` | Set `false` to allow self-signed TLS certificates when `PG_SSL` is enabled                   | `true`                 |

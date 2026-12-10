@@ -100,3 +100,24 @@ Status legend: `[x]` Implemented & verified · `[~]` In progress · `[ ]` Planne
 - [x] **app layout(width)** - change the app to a full width app allowing the content to take up the avaiable space, allowing large,medium,small screens down to 360 all varients from mobile to deskop to 1440, and 4k app must be polished in all varients as this app will be access via mobile
 
 ---
+
+## v0.2.3 Polish & UX Enhancements
+
+1. **[x] Remove Offline Install Button & Move GitLab Pages / Scheduled Sync to Docs**
+   - Remove `PWAInstallButton` from the navbar and remove in-app GitLab Pages / Scheduled Sync templates from `GitLabOfflineView.svelte` (keep Exports & Shield Badge Generator).
+   - Document offline PWA installation, GitLab Pages deployment, and scheduled snapshot sync (`scripts/update-snapshot.mjs`, `.gitlab-ci.yml`) in `README.md`.
+2. **[x] Selectable Auto-Sync Toggle & Interval**
+   - Add explicit enable/disable toggle and selectable time interval (`1h`, `6h`, `12h`, `24h`, `48h`, `168h`) in `SettingsPopover.svelte`, syncing both `AppSettings` and `/api/sync/schedule`.
+3. **[x] Full Shields.io Badge Generator Configuration**
+   - Support `style`, `label`, `color`, `labelColor`, `logo`, and `logoColor` with sensible defaults, live preview, and Markdown/HTML/URL copy.
+4. **[x] Release Timeline Markdown Viewer + Changelog, Docs & Registry Links**
+   - Render clicked release notes / changelogs as Markdown directly inside the app window (`ReleasesView.svelte` & `PackageDetailDrawer.svelte`).
+   - Add icon links for Changelog, Docs/Homepage, GitHub/GitLab repository, and Package Registry page (npm, JSR, PyPI, RubyGems, Cargo, Packagist, NuGet, etc.).
+5. **[x] Version Tag Pill in Package Title**
+   - Style the package version in titles/headers as a tag-like pill badge.
+6. **[x] Curated Color Themes (Dark LED, Tokyo Night, Dracula, Nord, Catppuccin, Gruvbox) & System Scheme Auto-Detection**
+   - Support selecting `system` (auto-detecting `prefers-color-scheme`), `light`, `dark`, `dark-led`, `tokyo-night`, `dracula`, `nord`, `catppuccin-mocha`, and `gruvbox-dark` in `SettingsPopover.svelte` with live CSS token switching.
+
+### Future Backlog
+
+- [ ] **Configurable Webhook Event Rules & Dispatching** — Allow users to configure outbound webhook event triggers and criteria (CVE severity, deprecation, stale repo threshold, volume swing %, new releases) for dispatching events.

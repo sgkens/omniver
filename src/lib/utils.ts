@@ -1261,3 +1261,188 @@ export function registryBadgeClass(key: string): string {
     'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
   );
 }
+
+/**
+ * Escapes HTML special characters and converts Markdown text (headings, lists, code blocks,
+ * inline code, bold, italic, and safe `http(s)` links) into sanitized HTML for inline rendering.
+ *
+ * @param markdown - Raw Markdown release notes or changelog text.
+ * @returns Sanitized HTML string.
+ */
+export function renderSafeMarkdown(markdown: string): string {
+  const escaped = markdown
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+  const blocks: string[] = [];
+  const withCodeBlocks = escaped.replace(/```[^\n]*\n([\s\S]*?)```/g, (_m, code) => {
+    const idx = blocks.length;
+    blocks.push(
+      `<pre class="my-2 overflow-x-auto rounded border border-slate-200 bg-slate-950 p-2.5 font-mono text-[11px] text-slate-100 dark:border-slate-800"><code>${code.trimEnd()}</code></pre>`
+    );
+    return `@@CODEBLOCK_${idx}@@`;
+  });
+
+  const formatInline = (line: string): string =>
+    line
+      .replace(/`([^`]+)`/g, '<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">$1</code>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer" class="text-[var(--accent-text)] underline">$1</a>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold text-slate-900 dark:text-slate-100">$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+  const lines = withCodeBlocks.split(/\r?\n/);
+  const out: string[] = [];
+  let inList = false;
+
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+      continue;
+    }
+    if (trimmed.startsWith('@@CODEBLOCK_') && trimmed.endsWith('@@')) {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+      const idx = Number(trimmed.slice(12, -2));
+      out.push(blocks[idx] ?? '');
+      continue;
+    }
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+      const level = headingMatch[1].length;
+      const cls =
+        level === 1
+          ? 'mt-2 mb-1 text-sm font-semibold text-slate-900 dark:text-slate-100'
+          : 'mt-2 mb-1 text-xs font-semibold text-slate-900 dark:text-slate-100';
+      out.push(`<h${level} class="${cls}">${formatInline(headingMatch[2])}</h${level}>`);
+      continue;
+    }
+    const listMatch = trimmed.match(/^[-*+]\s+(.+)$/);
+    if (listMatch) {
+      if (!inList) {
+        out.push('<ul class="my-1.5 list-disc space-y-1 pl-4">');
+        inList = true;
+      }
+      out.push(`<li>${formatInline(listMatch[1])}</li>`);
+      continue;
+    }
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+    out.push(`<p class="my-1 leading-relaxed">${formatInline(trimmed)}</p>`);
+  }
+  if (inList) out.push('</ul>');
+  return out.join('\n');
+}
+
+/**
+ * Resolves the canonical remote registry web URL for a package's primary channel.
+ *
+ * @param pkg - Target {@link PackageRecord}.
+ * @returns `{ channel, label, url }` or `null` if no registry URL can be built.
+ */
+export function packageRegistryUrl(
+  pkg: Pick<PackageRecord, 'ecosystem' | 'channels' | 'name'>
+): { channel: RegistryChannel; label: string; url: string } | null {
+  const eco = inferEcosystem(pkg);
+  const ch = primaryChannelForEcosystem(eco);
+  const slug = pkg.channels[ch] || pkg.name;
+  if (!slug) return null;
+
+  let url: string | null = null;
+  switch (ch) {
+    case 'npm':
+      url = `https://www.npmjs.com/package/${slug}`;
+      break;
+    case 'jsr':
+      url = `https://jsr.io/${slug}`;
+      break;
+    case 'rubygems':
+      url = `https://rubygems.org/gems/${encodeURIComponent(slug)}`;
+      break;
+    case 'pypi':
+      url = `https://pypi.org/project/${encodeURIComponent(slug)}/`;
+      break;
+    case 'cargo':
+      url = `https://crates.io/crates/${encodeURIComponent(slug)}`;
+      break;
+    case 'composer':
+      url = `https://packagist.org/packages/${slug}`;
+      break;
+    case 'nuget':
+      url = `https://www.nuget.org/packages/${encodeURIComponent(slug)}`;
+      break;
+    case 'choco':
+      url = `https://community.chocolatey.org/packages/${encodeURIComponent(slug)}`;
+      break;
+    case 'psgallery':
+      url = `https://www.powershellgallery.com/packages/${encodeURIComponent(slug)}`;
+      break;
+    case 'hex':
+      url = `https://hex.pm/packages/${encodeURIComponent(slug)}`;
+      break;
+    case 'flathub':
+      url = `https://flathub.org/apps/${encodeURIComponent(slug)}`;
+      break;
+    case 'aur':
+      url = `https://aur.archlinux.org/packages/${encodeURIComponent(slug)}`;
+      break;
+    case 'snap':
+      url = `https://snapcraft.io/${encodeURIComponent(slug)}`;
+      break;
+    case 'dockerhub':
+      url = slug.includes('/')
+        ? `https://hub.docker.com/r/${slug}`
+        : `https://hub.docker.com/_/${slug}`;
+      break;
+    case 'vscode':
+      url = `https://marketplace.visualstudio.com/items?itemName=${encodeURIComponent(slug)}`;
+      break;
+    case 'openvsx':
+      url = `https://open-vsx.org/extension/${slug.replace('.', '/')}`;
+      break;
+    case 'github':
+      url = `https://github.com/${slug.replace(/^gh\//, '')}`;
+      break;
+    case 'gitlab':
+      url = `https://gitlab.com/${slug}`;
+      break;
+    default:
+      break;
+  }
+  return url ? { channel: ch, label: channelLabel(ch), url } : null;
+}
+
+/**
+ * Infers a repository changelog/releases URL for GitHub or GitLab repositories.
+ *
+ * @param repository - Package repository URL.
+ * @returns Releases/changelog URL, or `null` if unavailable.
+ */
+export function changelogUrlForPackage(repository?: string | null): string | null {
+  const clean = safeExternalUrl(repository);
+  if (!clean) return null;
+  try {
+    const parsed = new URL(clean);
+    const host = parsed.hostname.toLowerCase();
+    const trimmedPath = parsed.pathname.replace(/\/+$/, '');
+    if (host === 'github.com') return `${parsed.origin}${trimmedPath}/releases`;
+    if (host === 'gitlab.com') return `${parsed.origin}${trimmedPath}/-/releases`;
+  } catch {
+    // ignore
+  }
+  return null;
+}

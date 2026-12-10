@@ -3,9 +3,12 @@
   import { fade, fly } from 'svelte/transition';
   import {
     AlertTriangle,
+    BookOpen,
     Database,
     Download,
     ExternalLink,
+    FileText,
+    GitBranch,
     GitCompareArrows,
     GitFork,
     History,
@@ -40,6 +43,7 @@
   } from '../lib/types';
   import {
     buildTimeSeriesCsv,
+    changelogUrlForPackage,
     channelLabel,
     computePackageHealth,
     computePackageStats,
@@ -50,8 +54,10 @@
     formatRelativeDate,
     formatSignedPct,
     inferEcosystem,
+    packageRegistryUrl,
     parseScope,
     primaryChannelForEcosystem,
+    renderSafeMarkdown,
     safeExternalUrl,
     sanitizePackageRecord,
     trendColor,
@@ -100,10 +106,20 @@
   );
   const safeHomepage = $derived(safeExternalUrl(pkg.homepage));
   const safeRepository = $derived(safeExternalUrl(pkg.repository));
+  const registryLink = $derived(packageRegistryUrl(pkg));
+  const changelogLink = $derived(changelogUrlForPackage(safeRepository));
+  const repoHostLabel = $derived(
+    safeRepository?.includes('gitlab.com')
+      ? 'GitLab'
+      : safeRepository?.includes('github.com')
+        ? 'GitHub'
+        : 'Repo'
+  );
 
   let confirmDelete = $state(false);
   let activeForm = $state<'none' | 'edit' | 'release' | 'snapshot'>('none');
   let chartCadence = $state<'daily' | 'monthly'>('daily');
+  let expandedReleaseId = $state<string | null>(null);
 
   let archiveMeta = $state<HistoryArchiveMeta | null>(null);
   let backfilling = $state(false);
@@ -457,10 +473,13 @@
     <!-- Header -->
     <div class="border-b border-slate-200 px-4 py-4 sm:px-6 dark:border-slate-800">
       <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+        <div class="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
           <h2 class="font-mono text-lg font-semibold text-slate-900 dark:text-slate-100">{pkg.name}</h2>
-          <span class="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
-            v{pkg.latestVersion} · {ecosystemLabel(ecosystem)} · {pkg.scope}
+          <span class="inline-flex items-center rounded-md border border-[var(--accent-500)]/30 bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent-text)] tabular-nums">
+            v{pkg.latestVersion}
+          </span>
+          <span class="font-mono text-xs text-slate-500 dark:text-slate-400">
+            {ecosystemLabel(ecosystem)} · {pkg.scope}
           </span>
         </div>
 
@@ -549,7 +568,7 @@
             rel="noreferrer"
             class="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
           >
-            Docs <ExternalLink class="h-3 w-3" />
+            <BookOpen class="h-3 w-3" /> Docs <ExternalLink class="h-2.5 w-2.5" />
           </a>
         {/if}
         {#if safeRepository}
@@ -560,7 +579,29 @@
             rel="noreferrer"
             class="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
           >
-            Repo <ExternalLink class="h-3 w-3" />
+            <GitBranch class="h-3 w-3" /> {repoHostLabel} <ExternalLink class="h-2.5 w-2.5" />
+          </a>
+        {/if}
+        {#if changelogLink}
+          <span>·</span>
+          <a
+            href={changelogLink}
+            target="_blank"
+            rel="noreferrer"
+            class="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
+          >
+            <FileText class="h-3 w-3" /> Changelog <ExternalLink class="h-2.5 w-2.5" />
+          </a>
+        {/if}
+        {#if registryLink}
+          <span>·</span>
+          <a
+            href={registryLink.url}
+            target="_blank"
+            rel="noreferrer"
+            class="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
+          >
+            <Package class="h-3 w-3" /> {registryLink.label} <ExternalLink class="h-2.5 w-2.5" />
           </a>
         {/if}
       </div>
@@ -1393,24 +1434,39 @@
         {:else}
           <div class="mt-2 divide-y divide-slate-100 rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
             {#each pkg.releases as rel (rel.id)}
-              <div class="flex items-start justify-between gap-4 px-3.5 py-2.5 text-xs">
-                <div>
-                  <div class="flex items-center gap-2">
-                    <span class="font-mono font-semibold text-slate-900 dark:text-slate-100">v{rel.version}</span>
-                    <span class="text-slate-400">·</span>
-                    <span class="text-slate-600 dark:text-slate-300">{channelLabel(rel.channel)}</span>
-                    {#if rel.sizeKb}
-                      <span class="text-slate-400">·</span>
-                      <span class="font-mono text-[11px] text-slate-500 tabular-nums">{rel.sizeKb} KB</span>
-                    {/if}
+              {@const isOpen = expandedReleaseId === rel.id}
+              <div class="px-3.5 py-2.5 text-xs">
+                <button
+                  type="button"
+                  onclick={() => (expandedReleaseId = isOpen ? null : rel.id)}
+                  class="flex w-full items-start justify-between gap-4 text-left cursor-pointer"
+                >
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                        v{rel.version}
+                      </span>
+                      <span class="text-slate-600 dark:text-slate-300">{channelLabel(rel.channel)}</span>
+                      {#if rel.sizeKb}
+                        <span class="text-slate-400">·</span>
+                        <span class="font-mono text-[11px] text-slate-500 tabular-nums">{rel.sizeKb} KB</span>
+                      {/if}
+                      {#if rel.notes}
+                        <span class="text-[10px] font-medium text-[var(--accent-text)]">
+                          {isOpen ? 'Hide notes' : 'View notes'}
+                        </span>
+                      {/if}
+                    </div>
                   </div>
-                  {#if rel.notes}
-                    <p class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{rel.notes}</p>
-                  {/if}
-                </div>
-                <span class="font-mono text-[11px] text-slate-400 tabular-nums shrink-0 dark:text-slate-500">
-                  {rel.date}
-                </span>
+                  <span class="font-mono text-[11px] text-slate-400 tabular-nums shrink-0 dark:text-slate-500">
+                    {rel.date}
+                  </span>
+                </button>
+                {#if isOpen && rel.notes}
+                  <div class="mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
+                    {@html renderSafeMarkdown(rel.notes)}
+                  </div>
+                {/if}
               </div>
             {/each}
           </div>

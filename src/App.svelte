@@ -41,12 +41,11 @@
   import PackageDetailDrawer from './components/PackageDetailDrawer.svelte';
   import PackageTable from './components/PackageTable.svelte';
   import PkgPulseLogo from './components/PkgPulseLogo.svelte';
-  import PWAInstallButton from './components/PWAInstallButton.svelte';
   import ReleasesView from './components/ReleasesView.svelte';
   import SettingsPopover from './components/SettingsPopover.svelte';
   import TrackPackageModal from './components/TrackPackageModal.svelte';
   import TrendChart from './components/TrendChart.svelte';
-  import { inView, setupGlobalScrollVisibility } from './lib/actions';
+  import { animateStat, inView, setupGlobalScrollVisibility } from './lib/actions';
   import {
     importArchiveData,
     loadAggregatedDailySeries,
@@ -78,7 +77,7 @@
     upsertPackagesBatchInStorage,
     type ServerSyncStatusInfo,
   } from './lib/storage';
-  import { ACCENT_PRESETS, applyThemeAndAccent } from './lib/theme';
+  import { ACCENT_PRESETS, applyThemeAndAccent, isDarkTheme } from './lib/theme';
   import type {
     AccentColor,
     AppSettings,
@@ -125,7 +124,7 @@
 
   let packages = $state<PackageRecord[]>([]);
   let settings = $state<AppSettings>({
-    theme: 'light',
+    theme: 'system',
     accentColor: 'blue',
     gitlabNamespace: 'your-username',
     gitlabRepo: 'pkgpulse-analytics',
@@ -359,6 +358,13 @@
       }
     };
 
+    const colorSchemeMq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const onColorSchemeChange = () => {
+      if (settings.theme === 'system') {
+        applyThemeAndAccent('system', settings.accentColor ?? 'blue');
+      }
+    };
+    colorSchemeMq?.addEventListener?.('change', onColorSchemeChange);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('hashchange', onHashChange);
@@ -384,9 +390,13 @@
         void pollServerSyncOnce();
       }
 
-      // Backfill CDN / JSR stats, multi-month history, or stale (>12h) packages when autoSyncOnline is enabled
+      // Backfill CDN / JSR stats, multi-month history, or stale packages when autoSyncOnline is enabled
       if (isOnline && loadedPkgs.length > 0) {
-        const staleCutoffMs = 12 * 3600 * 1000;
+        const autoSyncHours =
+          loadedSettings.autoSyncIntervalHours && loadedSettings.autoSyncIntervalHours > 0
+            ? loadedSettings.autoSyncIntervalHours
+            : 12;
+        const staleCutoffMs = autoSyncHours * 3600 * 1000;
         const needsSync = new Set<string>();
         let staleTriggered = 0;
 
@@ -432,6 +442,7 @@
 
     return () => {
       stopScrollTracker();
+      colorSchemeMq?.removeEventListener?.('change', onColorSchemeChange);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('hashchange', onHashChange);
@@ -665,8 +676,10 @@
     return rows.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
   });
 
+  const isDark = $derived(isDarkTheme(settings.theme));
+
   async function toggleTheme() {
-    const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
+    const nextTheme = isDark ? 'light' : 'dark';
     settings = { ...settings, theme: nextTheme };
     applyThemeAndAccent(nextTheme, settings.accentColor ?? 'blue');
     await saveSettings(settings);
@@ -1393,10 +1406,6 @@
         </div>
       </div>
 
-      <!-- Bottom Workspace Actions (PWA Install only; Sync & Docs moved to top navbar) -->
-      <div class="pt-2">
-        <PWAInstallButton compact={collapsed} />
-      </div>
     </aside>
 
     <!-- Main Content Viewport (Dedicated Independent Scroll + Full-Width Responsive) -->
@@ -1414,7 +1423,7 @@
             {:else if activeView === 'releases'}
               Releases & Changelogs
             {:else if statsTab === 'docs'}
-              Docs, Exports & GitLab Pages
+              Exports & Shield Badges
             {:else}
               App Stats & API Telemetry
             {/if}
@@ -1483,12 +1492,16 @@
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
                 <div use:inView={{ delay: 0 }} class="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                   <div class="text-xs text-slate-500 dark:text-slate-400">Total Volume ({tableWindowDays}d)</div>
-                  <div class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100" title={formatNumber(kpis.totalWindow)}>
+                  <div
+                    use:animateStat={{ value: kpis.totalWindow, formatter: formatCompact }}
+                    class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100"
+                    title={formatNumber(kpis.totalWindow)}
+                  >
                     {formatCompact(kpis.totalWindow)}
                   </div>
                   <div
                     class="mt-1 font-mono text-[11px] font-semibold tabular-nums"
-                    style="color: {trendColor(kpis.trendPct, settings.theme === 'dark')}"
+                    style="color: {trendColor(kpis.trendPct, isDark)}"
                   >
                     {formatSignedPct(kpis.trendPct)} vs prior {tableWindowDays}d
                   </div>
@@ -1497,7 +1510,11 @@
                 <div use:inView={{ delay: 45 }} class="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                   {#if activeEcosystem === 'javascript' || (activeEcosystem === 'all' && kpis.cdnHitsWindow > 0)}
                     <div class="text-xs text-slate-500 dark:text-slate-400">CDN & Registry Split ({tableWindowDays}d)</div>
-                    <div class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100" title={formatNumber(kpis.cdnHitsWindow)}>
+                    <div
+                      use:animateStat={{ value: kpis.cdnHitsWindow, formatter: formatCompact }}
+                      class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100"
+                      title={formatNumber(kpis.cdnHitsWindow)}
+                    >
                       {formatCompact(kpis.cdnHitsWindow)}
                     </div>
                     <div class="mt-1 truncate font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
@@ -1516,7 +1533,10 @@
 
                 <div use:inView={{ delay: 90 }} class="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                   <div class="text-xs text-slate-500 dark:text-slate-400">Tracked Libraries</div>
-                  <div class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+                  <div
+                    use:animateStat={{ value: kpis.packageCount }}
+                    class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100"
+                  >
                     {kpis.packageCount}
                   </div>
                   <div class="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
@@ -1532,7 +1552,10 @@
 
                 <div use:inView={{ delay: 135 }} class="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                   <div class="text-xs text-slate-500 dark:text-slate-400">Releases ({tableWindowDays}d)</div>
-                  <div class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+                  <div
+                    use:animateStat={{ value: kpis.releasesWindow }}
+                    class="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100"
+                  >
                     {kpis.releasesWindow}
                   </div>
                   <div class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
@@ -1547,7 +1570,7 @@
                   series={aggregatedSeries}
                   ecosystem={activeEcosystem}
                   {activeChannel}
-                  dark={settings.theme === 'dark'}
+                  dark={isDark}
                   title={activeEcosystem !== 'all' && !ecosystemSupportsCdn(activeEcosystem)
                     ? 'Registry Downloads Trend'
                     : 'Downloads & CDN Hits Trend'}
@@ -1564,7 +1587,7 @@
                   series={aggregatedSeries}
                   ecosystem={activeEcosystem}
                   {activeChannel}
-                  dark={settings.theme === 'dark'}
+                  dark={isDark}
                   onLoadArchiveMonthly={(m) => loadAggregatedMonthlySource(filteredPackages, m)}
                 />
               </div>
@@ -1574,7 +1597,7 @@
                 packages={filteredPackages}
                 {loading}
                 {syncingId}
-                dark={settings.theme === 'dark'}
+                dark={isDark}
                 windowDays={tableWindowDays}
                 {searchQuery}
                 {activeChannel}
@@ -1653,7 +1676,7 @@
               packages={filteredPackages}
               {loading}
               {syncingId}
-              dark={settings.theme === 'dark'}
+              dark={isDark}
               windowDays={tableWindowDays}
               {searchQuery}
               {activeChannel}
@@ -1674,7 +1697,7 @@
           {:else if activeView === 'compare'}
             <CompareView
               {packages}
-              dark={settings.theme === 'dark'}
+              dark={isDark}
               focusPackageId={compareFocusId}
               focusIds={compareFocusIds}
               onSelectPackage={(pkg) => openPackageDrawer(pkg, false)}
@@ -1694,7 +1717,7 @@
               {storageKb}
               {storageBreakdown}
               {storageBackend}
-              dark={settings.theme === 'dark'}
+              dark={isDark}
               syncing={syncingAll || Boolean(syncingId) || Boolean(serverSyncStatus?.running)}
               initialTab={statsTab}
               onUpdateSettings={handleUpdateSettings}
@@ -1729,7 +1752,7 @@
       syncing={syncingId === selectedPackage.id}
       {isOnline}
       startEditing={selectedPackageEdit}
-      dark={settings.theme === 'dark'}
+      dark={isDark}
       onClose={closePackageDrawer}
       onSync={handleSyncOne}
       onTogglePin={handleTogglePin}
@@ -1760,7 +1783,7 @@
   {#if showCommandPalette}
     <CommandPalette
       {packages}
-      dark={settings.theme === 'dark'}
+      dark={isDark}
       {isOnline}
       onClose={() => (showCommandPalette = false)}
       onNavigate={(view, eco) => switchView(view, eco)}

@@ -1,8 +1,23 @@
 <script lang="ts">
-  import { Search } from 'lucide-svelte';
+  import {
+    BookOpen,
+    ChevronDown,
+    ChevronUp,
+    ExternalLink,
+    FileText,
+    GitBranch,
+    Package,
+    Search,
+  } from 'lucide-svelte';
   import { inView, sentinelObserve } from '../lib/actions';
   import type { PackageRecord, RegistryChannel } from '../lib/types';
-  import { channelLabel } from '../lib/utils';
+  import {
+    changelogUrlForPackage,
+    channelLabel,
+    packageRegistryUrl,
+    renderSafeMarkdown,
+    safeExternalUrl,
+  } from '../lib/utils';
 
   interface Props {
     packages: PackageRecord[];
@@ -13,6 +28,7 @@
   let { packages, activeChannel, onSelectPackage }: Props = $props();
   let query = $state('');
   let visibleLimit = $state(30);
+  let expandedReleaseId = $state<string | null>(null);
 
   $effect(() => {
     const _deps = [packages.length, activeChannel, query];
@@ -98,36 +114,125 @@
   {:else}
     <div class="divide-y divide-slate-100 dark:divide-slate-800/80">
       {#each visibleItems as row (row.id)}
-        <button
-          type="button"
-          onclick={() => onSelectPackage(row.pkg)}
-          class="flex w-full items-start justify-between gap-4 px-5 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
-        >
-          <div class="min-w-0">
-            <div class="flex flex-wrap items-baseline gap-2 text-xs">
-              <span class="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                {row.pkg.name}
+        {@const isExpanded = expandedReleaseId === row.id}
+        {@const safeDocs = safeExternalUrl(row.pkg.homepage)}
+        {@const safeRepo = safeExternalUrl(row.pkg.repository)}
+        {@const changelogLink = changelogUrlForPackage(safeRepo)}
+        {@const regLink = packageRegistryUrl(row.pkg)}
+        {@const repoLabel = safeRepo?.includes('gitlab.com') ? 'GitLab' : safeRepo?.includes('github.com') ? 'GitHub' : 'Repo'}
+        <div class="px-5 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <button
+              type="button"
+              onclick={() => (expandedReleaseId = isExpanded ? null : row.id)}
+              class="min-w-0 flex-1 text-left cursor-pointer"
+            >
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                  {row.pkg.name}
+                </span>
+                <span class="rounded border border-[var(--accent-500)]/30 bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent-text)]">
+                  v{row.version}
+                </span>
+                <span class="text-slate-600 dark:text-slate-300">{channelLabel(row.channel)}</span>
+                {#if row.sizeKb}
+                  <span class="text-slate-400">·</span>
+                  <span class="font-mono text-[11px] text-slate-500 tabular-nums">{row.sizeKb} KB</span>
+                {/if}
+              </div>
+              {#if row.notes && !isExpanded}
+                <p class="mt-1 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {row.notes}
+                </p>
+              {/if}
+            </button>
+
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+              <span class="mr-1 font-mono text-[11px] text-slate-400 tabular-nums dark:text-slate-500">
+                {row.date}
               </span>
-              <span class="font-mono font-medium text-[var(--accent-text)]">
-                v{row.version}
-              </span>
-              <span class="text-slate-400">·</span>
-              <span class="text-slate-600 dark:text-slate-300">{channelLabel(row.channel)}</span>
-              {#if row.sizeKb}
-                <span class="text-slate-400">·</span>
-                <span class="font-mono text-[11px] text-slate-500 tabular-nums">{row.sizeKb} KB</span>
+              <button
+                type="button"
+                onclick={() => (expandedReleaseId = isExpanded ? null : row.id)}
+                class="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <FileText class="h-3 w-3" />
+                Notes
+                {#if isExpanded}
+                  <ChevronUp class="h-3 w-3" />
+                {:else}
+                  <ChevronDown class="h-3 w-3" />
+                {/if}
+              </button>
+              {#if changelogLink}
+                <a
+                  href={changelogLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Open upstream Changelog / Releases"
+                  class="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-[var(--accent-text)] dark:border-slate-700 dark:text-slate-300"
+                >
+                  <FileText class="h-3 w-3" /> Changelog <ExternalLink class="h-2.5 w-2.5" />
+                </a>
+              {/if}
+              {#if safeDocs}
+                <a
+                  href={safeDocs}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Open Documentation"
+                  class="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-[var(--accent-text)] dark:border-slate-700 dark:text-slate-300"
+                >
+                  <BookOpen class="h-3 w-3" /> Docs
+                </a>
+              {/if}
+              {#if safeRepo}
+                <a
+                  href={safeRepo}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Open {repoLabel} Repository"
+                  class="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-[var(--accent-text)] dark:border-slate-700 dark:text-slate-300"
+                >
+                  <GitBranch class="h-3 w-3" /> {repoLabel}
+                </a>
+              {/if}
+              {#if regLink}
+                <a
+                  href={regLink.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Open on {regLink.label}"
+                  class="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-[var(--accent-text)] dark:border-slate-700 dark:text-slate-300"
+                >
+                  <Package class="h-3 w-3" /> {regLink.label}
+                </a>
+              {/if}
+              <button
+                type="button"
+                onclick={() => onSelectPackage(row.pkg)}
+                class="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-[var(--accent-text)] hover:bg-[var(--accent-soft)] dark:border-slate-700 cursor-pointer"
+              >
+                Inspect
+              </button>
+            </div>
+          </div>
+
+          {#if isExpanded}
+            <div class="mt-3 rounded-md border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
+              {#if row.notes}
+                {@html renderSafeMarkdown(row.notes)}
+              {:else}
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                  No release notes stored for v{row.version}.
+                  {#if changelogLink}
+                    Check the <a href={changelogLink} target="_blank" rel="noreferrer" class="text-[var(--accent-text)] underline">upstream changelog</a> for details.
+                  {/if}
+                </p>
               {/if}
             </div>
-            {#if row.notes}
-              <p class="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                {row.notes}
-              </p>
-            {/if}
-          </div>
-          <span class="font-mono text-[11px] text-slate-400 tabular-nums shrink-0 dark:text-slate-500">
-            {row.date}
-          </span>
-        </button>
+          {/if}
+        </div>
       {/each}
     </div>
     {#if hasMoreItems}
