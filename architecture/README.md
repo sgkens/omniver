@@ -9,8 +9,8 @@ This document describes Omniver's runtime architecture, technology choices, dire
 Omniver is a **hybrid static-capable + full-stack TypeScript application**:
 
 - **Static / Offline Mode (GitHub Pages, GitLab Pages, Installed PWA):**
-  Runs purely in the browser from the `dist/` bundle, seeded by `public/snapshot.json`, cached by Workbox (`vite-plugin-pwa`), and persisted locally in **IndexedDB (`pkgpulse-db` v2)**. Direct CORS-enabled APIs (npm, jsDelivr, JSR, Cargo, Packagist, NuGet, GitHub, GitLab, OSV.dev) are queried straight from the browser, with optional public CORS relay fallback for CORS-restricted registries.
-- **Full-Stack Server Mode (`server.ts` on Node >= 22):**
+  Runs purely in the browser from the `dist/` bundle, seeded by `public/snapshot.json`, cached by Workbox (`vite-plugin-pwa`), and persisted locally in IndexedDB. The database keeps its original name, `pkgpulse-db`, so existing browser data stays accessible on the same origin. Direct CORS-enabled APIs (npm, jsDelivr, JSR, Cargo, Packagist, NuGet, GitHub, GitLab, OSV.dev) are queried straight from the browser, with optional public CORS relay fallback for CORS-restricted registries.
+- **Full-Stack Server Mode (`server.ts` on Bun):**
   Serves the Vite/static SPA alongside two backend subsystems:
   1. **`/api/proxy`** — Allowlisted HTTPS upstream proxy for CORS-blocked registries (Chocolatey, PowerShell Gallery, BestGems, PyPIStats, Bundlephobia, etc.).
   2. **`/api/storage/*`** — Unified persistence API backed by **Local SQLite** (default), **Turso (libSQL)**, or **PostgreSQL**. Client storage writes through to the server DB while mirroring hot state into IndexedDB for offline resilience.
@@ -28,11 +28,10 @@ Omniver is a **hybrid static-capable + full-stack TypeScript application**:
 │  (Static/Offline)  (Server Mode)  (CORS OK)        (CORS Blocked)    │
 │     ▼                │               ▼                  │            │
 │  IndexedDB           │        Upstream Registries       │            │
-│  (pkgpulse-db v2)    │                                  │            │
 └──────────────────────┼──────────────────────────────────┼────────────┘
                        ▼                                  ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│                    Node.js / Express (server.ts)                     │
+│                      Bun / Express (server.ts)                       │
 │                                                                      │
 │  /api/storage/* ──► server/db.ts (Parameterized Adapter)             │
 │                        ├── Local SQLite (@libsql/client file:...)    │
@@ -53,10 +52,10 @@ Omniver is a **hybrid static-capable + full-stack TypeScript application**:
 | **Styling** | **Tailwind CSS v4** (`@tailwindcss/vite`) | Zero-runtime utility CSS with custom dark mode and dynamic CSS accent variables (`--accent-*`). |
 | **Charts** | **ApexCharts** | Supports multi-series area/line/bar/stackedBar, donut, and radar views cleanly across light/dark themes. |
 | **Build & PWA** | **Vite 8** + **`vite-plugin-pwa`** | Fast bundling, relative `VITE_BASE` support for sub-path Pages hosting, and Workbox service worker caching. |
-| **Backend Server** | **Express 4** + **Node 22 native TypeScript (`server.ts`)** | Runs with both `tsx server.ts` (dev) and `node server.ts` (prod) with zero compilation step required for server routes. |
+| **Backend Server** | **Express 4** + **Bun (`server.ts`)** | `bun run dev` starts the server with file watching and `bun start` runs the server directly. |
 | **SQLite / Turso Driver** | **`@libsql/client`** | Single driver handles both embedded local SQLite (`file:./data/pkgpulse.db`) in WAL mode and remote Turso cloud (`libsql://`). |
 | **PostgreSQL Driver** | **`pg`** | Battle-tested connection pooling for managed PostgreSQL (Cloud SQL, Neon, RDS, local Docker Postgres). |
-| **Client Offline DB** | **IndexedDB** (`pkgpulse-db` v2) + `localStorage` fallback | Guarantees offline functionality and static GitHub/GitLab Pages persistence without any backend. |
+| **Client Offline DB** | **IndexedDB** + `localStorage` fallback | Stores data in the browser for static hosting and offline use. |
 | **Icons** | **`lucide-svelte`** | Tree-shakeable crisp vector icons matching Svelte 5 components. |
 
 ---
@@ -96,14 +95,14 @@ Omniver is a **hybrid static-capable + full-stack TypeScript application**:
 │       ├── OmniverLogo.svelte     # Custom SVG logo mark
 │       └── PWAInstallButton.svelte # Offline/installable PWA prompt trigger
 ├── scripts/
-│   ├── check-svelte.mjs            # Svelte 5 compiler validation for npm run lint
+│   ├── check-svelte.mjs            # Svelte 5 compiler validation for bun run lint
 │   └── update-snapshot.mjs         # Zero-dependency Node script for scheduled CI public/snapshot.json sync
 ├── public/
 │   ├── snapshot.json               # Default seed snapshot for fresh installs & static Pages
 │   └── icon.svg / pwa-*.png        # PWA & favicon assets
 ├── architecture/                   # Architecture docs & CLI agent handoff
 ├── .env.example                    # Environment variable template (server-only DB secrets)
-├── .gitlab-ci.yml                  # Default GitLab Pages deployment pipeline
+├── .github/workflows/ci.yml        # GitHub Actions checks and release publishing
 └── vite.config.ts                  # Vite + Svelte + Tailwind + VitePWA configuration
 ```
 
@@ -133,7 +132,7 @@ To prevent multi-year daily histories (e.g., `10+ years` of npm/BestGems/jsDeliv
    - If the server DB is brand new (`!seeded && packages.length === 0`) and local IndexedDB already holds user data, the client automatically runs `POST /api/storage/migrate` to preserve existing tracked packages and cold archive rows in SQLite/Turso/PostgreSQL.
    - Otherwise, the client seeds from `public/snapshot.json` into the server DB.
 3. **If `/api/storage/*` is unavailable (GitHub/GitLab Pages) or the user is offline:**
-   - All reads/writes operate seamlessly against IndexedDB (`pkgpulse-db` v2) and `localStorage` fallback.
+   - Reads and writes use IndexedDB with a `localStorage` fallback.
 
 ---
 
@@ -150,4 +149,4 @@ To prevent multi-year daily histories (e.g., `10+ years` of npm/BestGems/jsDeliv
 - **SQLite File Confinement:**
   - Custom `SQLITE_PATH` values resolve inside `process.cwd()` unless `ALLOW_EXTERNAL_SQLITE_PATH` is explicitly set.
 - **Optional Write Protection:**
-  - Setting `PKGPULSE_WRITE_TOKEN` enforces `Authorization: Bearer <token>` on all `/api/storage/*` mutating routes (`POST`, `PUT`, `DELETE`).
+  - Write endpoints accept `Authorization: Bearer <token>` when `PKGPULSE_WRITE_TOKEN` is configured. With multi-user authentication enabled, admin and editor sessions can also authorize writes.

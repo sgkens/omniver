@@ -3,12 +3,12 @@
     "name": "omniver",
     "displayName": "Omniver",
     "namespace": "sgkens",
-    "path": "sgkens/pkgpulse",
-    "artifactPath": "sgkens/pkgpulse",
+    "path": "sgkens/omniver",
+    "artifactPath": "sgkens/omniver",
     "defaultBranch": "main",
     "dockerImage": "sgkens/omniver",
-    "bannerUrl": "https://raw.githubusercontent.com/sgkens/pkgpulse/main/public/icon.svg",
-    "documentationUrl": "https://github.com/sgkens/pkgpulse#readme"
+    "bannerUrl": "https://raw.githubusercontent.com/sgkens/omniver/main/public/icon.svg",
+    "documentationUrl": "https://github.com/sgkens/omniver#readme"
   },
   "readmeHeader": {
     "alignment": "center",
