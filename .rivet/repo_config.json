@@ -6,7 +6,7 @@
     "path": "sgkens/pkgpulse",
     "artifactPath": "sgkens/pkgpulse",
     "defaultBranch": "main",
-    "dockerImage": "sgkens/pkgpulse",
+    "dockerImage": "sgkens/omniver",
     "bannerUrl": "https://raw.githubusercontent.com/sgkens/pkgpulse/main/public/icon.svg",
     "documentationUrl": "https://github.com/sgkens/pkgpulse#readme"
   },

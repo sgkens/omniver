@@ -1,6 +1,6 @@
 services:
   pkgpulse:
-    image: sgkens/pkgpulse:latest
+    image: sgkens/omniver:latest
     build: .
     ports:
       - "3000:3000"

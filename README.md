@@ -20,7 +20,7 @@ Omniver tracks download volume, CDN hits, version adoption, repository health, s
 
 ---
 
-Omniver was previously named omniver. Existing installs can keep their data files, browser storage, environment variables, and deployment configuration. The source repository and Docker Hub image use their existing addresses.
+Omniver was previously named PkgPulse. To upgrade a container deployment, switch the image to `sgkens/omniver` and reuse your existing data volume and environment settings.
 
 ## Supported Ecosystems & Data Sources
 
@@ -63,7 +63,7 @@ bun install
 bun run dev
 ```
 
-Opens at `http://localhost:3000`. Automatically initializes `./data/omniver.db` (SQLite), mounts `/api/storage/*` persistence routes, and provides `/api/proxy` for CORS-blocked registries (Chocolatey, PSGallery, BestGems, PyPIStats, etc.).
+Opens at `http://localhost:3000`. Automatically initializes `./data/pkgpulse.db` (SQLite), mounts `/api/storage/*` persistence routes, and provides `/api/proxy` for CORS-blocked registries (Chocolatey, PSGallery, BestGems, PyPIStats, etc.).
 
 ### 3. Production Build & Self-Hosted Start
 
@@ -74,7 +74,7 @@ NODE_ENV=production bun start
 
 (`bun start` runs `bun server.ts` natively.)
 
-Or pull/run via Docker Compose (`sgkens/omniver:latest`, persisting SQLite to `./data/omniver.db` by default):
+Or build and run via Docker Compose (`sgkens/omniver:latest`, persisting SQLite to `./data/pkgpulse.db` by default):
 
 ```bash
 docker compose up -d --build
@@ -126,7 +126,7 @@ When running via `server.ts`, Omniver auto-detects the persistence driver in thi
 
 1. **PostgreSQL (`STORAGE_DRIVER=postgres` or `DATABASE_URL=postgresql://...`)** — Recommended for multi-instance deployments, Cloud SQL, Neon, or existing Postgres infrastructure.
 2. **Turso / libSQL (`STORAGE_DRIVER=turso` or `TURSO_DATABASE_URL=libsql://...`)** — Recommended for stateless containers / edge-hosted Node servers needing shared remote SQLite.
-3. **Local SQLite (`STORAGE_DRIVER=sqlite`, default)** — Zero-config embedded database at `./data/omniver.db` (configurable via `SQLITE_PATH`).
+3. **Local SQLite (`STORAGE_DRIVER=sqlite`, default)** — Zero-config embedded database at `./data/pkgpulse.db` (configurable via `SQLITE_PATH`).
 4. **Browser IndexedDB (`STORAGE_DRIVER=disabled` or static Pages build)** — Automatic fallback for static hosting and offline PWA sessions. On first connection to a fresh server DB, existing browser IndexedDB packages and cold archive history migrate automatically.
 
 ### Environment Variables
@@ -137,7 +137,7 @@ See `.env.example`:
 | :--------------------------- | :------------------------------------------------------------------------------------------- | :--------------------- |
 | `PORT`                       | HTTP server port                                                                             | `3000`                 |
 | `STORAGE_DRIVER`             | `auto` \| `sqlite` \| `turso` \| `postgres` \| `disabled`                                    | `auto`                 |
-| `SQLITE_PATH`                | Path to local SQLite file (confined to workspace unless `ALLOW_EXTERNAL_SQLITE_PATH` is set) | `./data/omniver.db`    |
+| `SQLITE_PATH`                | Path to local SQLite file (confined to workspace unless `ALLOW_EXTERNAL_SQLITE_PATH` is set) | `./data/pkgpulse.db`   |
 | `TURSO_DATABASE_URL`         | Turso / libSQL connection URL (`libsql://...` or `https://...`)                              | —                      |
 | `TURSO_AUTH_TOKEN`           | Turso authentication token                                                                   | —                      |
 | `DATABASE_URL`               | PostgreSQL connection string (`postgres://...` / `postgresql://...`)                         | —                      |
